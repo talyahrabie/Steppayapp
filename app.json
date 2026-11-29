@@ -71,6 +71,13 @@
           "NSHealthShareUsageDescription": "نستخدم بيانات الخطوات من Apple Health لاحتساب خطواتك ومكافأتك عليها حتى عندما يكون التطبيق مغلقًا",
           "NSHealthUpdateUsageDescription": false
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "experiments": {

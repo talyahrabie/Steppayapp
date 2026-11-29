@@ -1,10 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, SafeAreaView, StatusBar,
   TouchableOpacity, Alert, ActivityIndicator, Image
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Audio } from 'expo-av';
+import {
+  configureAudioSession,
+  createTrackPlayer,
+  type TrackPlayer,
+} from '../../lib/audioPlayback';
 import CategoryTabs from '../components/CategoryTabs';
 import ExerciseCard from '../components/ExerciseCard';
 import MiniPlayer from '../components/MiniPlayer';
@@ -30,7 +34,7 @@ export default function ActivityScreen() {
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [loading, setLoading] = useState(true);
   
-  const [sound, setSound] = useState<Audio.Sound | null>(null);
+  const playerRef = useRef<TrackPlayer | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [activeMedia, setActiveMedia] = useState('quran');
@@ -147,44 +151,46 @@ export default function ActivityScreen() {
 
   useEffect(() => {
     setupAudio();
-    return () => { if (sound) sound.unloadAsync(); };
+    return () => {
+      playerRef.current?.dispose();
+      playerRef.current = null;
+    };
   }, []);
 
   useEffect(() => { loadAudio(); }, [activeMedia]);
 
   const setupAudio = async () => {
-    try {
-        await Audio.setAudioModeAsync({
-            allowsRecordingIOS: false,
-            staysActiveInBackground: true,
-            playsInSilentModeIOS: true,
-        });
-    } catch (e) { console.log('Audio setup error', e) }
+    // expo-audio عبر الغلاف الآمن: لا يرمي أبداً عند غياب الوحدة الأصلية
+    await configureAudioSession();
   };
 
-  const loadAudio = async () => {
+  const loadAudio = () => {
     try {
       setIsBuffering(true);
-      if (sound) await sound.unloadAsync();
-      const { sound: newSound } = await Audio.Sound.createAsync(
-        { uri: streamUrls[activeMedia] },
-        { shouldPlay: isPlaying }
-      );
-      setSound(newSound);
-      setIsBuffering(false);
-      newSound.setOnPlaybackStatusUpdate((status) => {
+      playerRef.current?.dispose();
+      playerRef.current = null;
+      const player = createTrackPlayer(streamUrls[activeMedia], (status) => {
         if (status.isLoaded) {
-            setIsPlaying(status.isPlaying);
+            setIsPlaying(status.playing);
             setIsBuffering(status.isBuffering);
             if (status.didJustFinish) setIsPlaying(false);
         }
       });
+      if (!player) { setIsBuffering(false); return; }
+      playerRef.current = player;
+      if (isPlaying) player.play();
     } catch (error) { setIsBuffering(false); }
   };
 
-  const handlePlayPause = async () => {
-    if (!sound) return;
-    isPlaying ? await sound.pauseAsync() : await sound.playAsync();
+  const handlePlayPause = () => {
+    if (!playerRef.current) return;
+    if (isPlaying) {
+      playerRef.current.pause();
+      setIsPlaying(false);
+    } else {
+      playerRef.current.play();
+      setIsPlaying(true);
+    }
   };
 
   // التنقل بين أقسام الصوت (السابق/التالي في المشغّل المصغّر)

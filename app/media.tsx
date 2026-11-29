@@ -13,7 +13,11 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Audio } from 'expo-av';
+import {
+  configureAudioSession,
+  createTrackPlayer,
+  type TrackPlayer,
+} from '../lib/audioPlayback';
 import { useApp } from './context/AppContext';
 import { trackEvent } from '../lib/analytics';
 
@@ -260,7 +264,7 @@ export default function MediaScreen() {
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
-  const soundRef = useRef<Audio.Sound | null>(null);
+  const playerRef = useRef<TrackPlayer | null>(null);
 
   // Category filter labels come from the app i18n dictionary (EN/AR).
   const categories = [
@@ -284,37 +288,32 @@ export default function MediaScreen() {
   // إيقاف وتفريغ الصوت عند مغادرة الشاشة
   useEffect(() => {
     return () => {
-      if (soundRef.current) {
-        soundRef.current.unloadAsync();
-        soundRef.current = null;
+      if (playerRef.current) {
+        playerRef.current.dispose();
+        playerRef.current = null;
       }
     };
   }, []);
 
-  const stopCurrentSound = async () => {
-    if (soundRef.current) {
-      try {
-        await soundRef.current.stopAsync();
-        await soundRef.current.unloadAsync();
-      } catch (e) {
-        console.log('Error stopping sound:', e);
-      }
-      soundRef.current = null;
+  const stopCurrentPlayer = () => {
+    if (playerRef.current) {
+      playerRef.current.dispose();
+      playerRef.current = null;
     }
   };
 
-  /** تشغيل/إيقاف فعلي عبر expo-av — لا توجد محاكاة بعد الآن. */
+  /** تشغيل/إيقاف فعلي عبر expo-audio — لا توجد محاكاة بعد الآن. */
   const handlePlayTrack = async (track: Track) => {
     setPlaybackError(null);
 
     // نفس المقطع: تبديل تشغيل/إيقاف مؤقت
-    if (currentTrack?.id === track.id && soundRef.current) {
+    if (currentTrack?.id === track.id && playerRef.current) {
       try {
         if (isPlaying) {
-          await soundRef.current.pauseAsync();
+          playerRef.current.pause();
           setIsPlaying(false);
         } else {
-          await soundRef.current.playAsync();
+          playerRef.current.play();
           setIsPlaying(true);
         }
       } catch (e) {
@@ -324,7 +323,7 @@ export default function MediaScreen() {
       return;
     }
 
-    await stopCurrentSound();
+    stopCurrentPlayer();
     setCurrentTrack(track);
     setIsPlaying(false);
 
@@ -335,25 +334,32 @@ export default function MediaScreen() {
     }
 
     try {
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: false,
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: true,
-      });
-      const { sound } = await Audio.Sound.createAsync(
-        { uri: track.audioUrl },
-        { shouldPlay: true }
-      );
-      soundRef.current = sound;
-      setIsPlaying(true);
-      // Analytics: a track actually started playing (category only).
-      trackEvent('media_played', { category: track.category });
-      sound.setOnPlaybackStatusUpdate((status) => {
+      const sessionReady = await configureAudioSession();
+      if (!sessionReady) {
+        setPlaybackError('Could not play this track. Check your connection and try again.');
+        return;
+      }
+      const player = createTrackPlayer(track.audioUrl, (status) => {
+        if (status.error) {
+          setPlaybackError('Could not play this track. Check your connection and try again.');
+          setIsPlaying(false);
+          return;
+        }
         if (status.isLoaded) {
-          setIsPlaying(status.isPlaying);
+          setIsPlaying(status.playing);
           if (status.didJustFinish) setIsPlaying(false);
         }
       });
+      if (!player) {
+        setPlaybackError('Could not play this track. Check your connection and try again.');
+        setIsPlaying(false);
+        return;
+      }
+      playerRef.current = player;
+      player.play();
+      setIsPlaying(true);
+      // Analytics: a track actually started playing (category only).
+      trackEvent('media_played', { category: track.category });
     } catch (e) {
       console.log('Error playing track:', e);
       setPlaybackError('Could not play this track. Check your connection and try again.');

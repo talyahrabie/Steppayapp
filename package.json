@@ -24,7 +24,7 @@
     "@sentry/react-native": "~8.28.1",
     "@supabase/supabase-js": "^2.49.4",
     "expo": "^58.1.0",
-    "expo-av": "~16.0.8",
+    "expo-audio": "~58.0.12",
     "expo-blur": "~58.0.6",
     "expo-constants": "~58.0.16",
     "expo-font": "~58.0.12",
@@ -74,7 +74,6 @@
     "doctor": {
       "reactNativeDirectoryCheck": {
         "exclude": [
-          "expo-av",
           "@react-native-healthkit/core"
         ]
       }
