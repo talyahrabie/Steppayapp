@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { endOfDayKey, startOfDayKey } from './stepEngine';
 import { todayKey } from './config';
 
@@ -25,6 +26,15 @@ import { todayKey } from './config';
 // modules) every function degrades to "unavailable"/null and the app
 // silently keeps the pedometer-only behaviour — it can never crash
 // because a health module is missing.
+//
+// EXPO GO PRE-GUARD: the try/catch alone is NOT enough in Expo Go. When
+// a module's evaluation throws (react-native-nitro-modules throws
+// ModuleNotFoundError at import time because Nitro is not linked into
+// the Expo Go client), Metro's guarded module loader reports the error
+// to the global error handler anyway, so the user sees a full-screen
+// "Uncaught Error" LogBox even though the catch degraded correctly.
+// The loaders below therefore check the execution environment FIRST and
+// never call require() at all inside Expo Go (StoreClient).
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type HealthPermissionState = 'granted' | 'denied' | 'unknown' | 'unavailable';
@@ -36,12 +46,35 @@ const STEP_COUNT_IDENTIFIER = 'HKQuantityTypeIdentifierStepCount' as const;
 
 let healthConnectCache: HealthConnectModule | null | undefined;
 let healthKitCache: HealthKitModule | null | undefined;
+let expoGoCache: boolean | undefined;
+
+/**
+ * True when running inside Expo Go (the store client), where neither
+ * health native module is linked. Cached: the execution environment
+ * cannot change during a session. Mirrors lib/notifications.ts.
+ */
+function isExpoGo(): boolean {
+  if (expoGoCache !== undefined) return expoGoCache;
+  try {
+    expoGoCache =
+      Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+  } catch {
+    expoGoCache = false;
+  }
+  return expoGoCache;
+}
 
 function loadHealthConnect(): HealthConnectModule | null {
   if (healthConnectCache !== undefined) return healthConnectCache;
+  // Expo Go: never require — module evaluation would throw AND Metro
+  // would surface it as an uncaught LogBox error despite the catch.
+  if (isExpoGo()) {
+    healthConnectCache = null;
+    return healthConnectCache;
+  }
   try {
     // Lazy require: the module throws at import time when its native
-    // side is not linked (Expo Go), so it must never be a static import.
+    // side is not linked, so it must never be a static import.
     healthConnectCache = require('react-native-health-connect') as HealthConnectModule;
   } catch (e) {
     console.log('Health Connect module unavailable:', e);
@@ -52,6 +85,11 @@ function loadHealthConnect(): HealthConnectModule | null {
 
 function loadHealthKit(): HealthKitModule | null {
   if (healthKitCache !== undefined) return healthKitCache;
+  // Expo Go: never require — see loadHealthConnect.
+  if (isExpoGo()) {
+    healthKitCache = null;
+    return healthKitCache;
+  }
   try {
     healthKitCache = require('@kingstinct/react-native-healthkit') as HealthKitModule;
   } catch (e) {
