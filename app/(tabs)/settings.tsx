@@ -1,11 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, SafeAreaView, StatusBar,
-  TouchableOpacity, Switch, Alert
+  TouchableOpacity, Switch, Alert, Share, Linking
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as StoreReview from 'expo-store-review';
 import { useRouter } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useApp } from '../context/AppContext';
+import { supabase } from '../../lib/supabase';
+import { SUPPORT_EMAIL, SHARE_MESSAGE } from '../../lib/config';
+import { fireImmediateNotification } from '../../lib/notifications';
+import {
+  getPedometerDiagnostics,
+  type PedometerDiagnostics,
+} from '../hooks/usePedometer';
 
 interface SettingItem {
   id: string;
@@ -20,13 +30,57 @@ interface SettingItem {
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { theme, language, stepTracking, toggleTheme, toggleStepTracking, changeLanguage, t, colors } = useApp();
+  const {
+    theme, language, stepTracking, autoSync, healthSync, pushNotifications, dhikrReminders, soundEnabled,
+    toggleTheme, toggleStepTracking, toggleAutoSync, toggleHealthSync, togglePushNotifications,
+    toggleDhikrReminders, toggleSoundEnabled, changeLanguage, t, colors, units, setUnits
+  } = useApp();
   const isDark = theme === 'dark';
 
-  const [autoSync, setAutoSync] = useState(true);
-  const [pushNotif, setPushNotif] = useState(true);
-  const [dhikr, setDhikr] = useState(true);
-  const [sound, setSound] = useState(true);
+  // Temporary counter diagnostics (2026-12-21 freeze hunt): live
+  // values from the pedometer hook, refreshed every second. Remove
+  // once on-device counter behaviour is proven.
+  const [diag, setDiag] = useState<PedometerDiagnostics | null>(null);
+  useEffect(() => {
+    const tick = () => setDiag(getPedometerDiagnostics());
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const ago = (at: number) =>
+    at === 0 ? '—' : `${Math.max(0, Math.round((Date.now() - at) / 1000))}s`;
+
+  // تسجيل الخروج — إنهاء جلسة Supabase؛ بوابة الدخول في _layout تنقل
+  // المستخدم تلقائيًا لشاشة تسجيل الدخول عند انتهاء الجلسة.
+  const handleLogout = () => {
+    Alert.alert(t('logout'), t('logout_confirm'), [
+      { text: t('cancel'), style: 'cancel' },
+      {
+        text: t('logout'),
+        style: 'destructive',
+        onPress: async () => {
+          await supabase.auth.signOut();
+        },
+      },
+    ]);
+  };
+
+  // حذف الحساب — تأكيد صريح، ثم مسح بيانات التطبيق من الجهاز وتسجيل
+  // الخروج. (حذف الحساب السحابي نهائيًا يتم عبر طلب للمالك — موضّح في
+  // نص التأكيد وسياسة الخصوصية.)
+  const handleDeleteAccount = () => {
+    Alert.alert(t('delete_account'), t('delete_confirm'), [
+      { text: t('cancel'), style: 'cancel' },
+      {
+        text: t('delete_account'),
+        style: 'destructive',
+        onPress: async () => {
+          await AsyncStorage.clear();
+          await supabase.auth.signOut();
+        },
+      },
+    ]);
+  };
 
   const handleLanguageChange = () => {
     Alert.alert(t('language'), "Choose / اختر", [
@@ -34,6 +88,38 @@ export default function SettingsScreen() {
       { text: "العربية", onPress: () => changeLanguage('ar') },
       { text: t('cancel'), style: 'cancel' }
     ]);
+  };
+
+  const handleUnitsChange = () => {
+    Alert.alert(t('units'), "Choose / اختر", [
+      { text: t('units_km'), onPress: () => setUnits('km') },
+      { text: t('units_miles'), onPress: () => setUnits('miles') },
+      { text: t('cancel'), style: 'cancel' }
+    ]);
+  };
+
+  const handleRateApp = async () => {
+    try {
+      if (await StoreReview.hasAction()) {
+        await StoreReview.requestReview();
+      } else {
+        Alert.alert(t('rate'), t('rate_unavailable'));
+      }
+    } catch {
+      Alert.alert(t('rate'), t('rate_unavailable'));
+    }
+  };
+
+  const handleShareApp = () => {
+    Share.share({ message: SHARE_MESSAGE });
+  };
+
+  const handleSupport = () => {
+    Linking.openURL('mailto:' + SUPPORT_EMAIL);
+  };
+
+  const handleTestNotification = () => {
+    fireImmediateNotification({ title: t('test_notif_title'), body: t('test_notif_body') });
   };
 
   // 1. عام (مترجم)
@@ -54,9 +140,19 @@ export default function SettingsScreen() {
       icon: 'sync',
       type: 'toggle',
       value: autoSync,
-      onPress: () => setAutoSync(!autoSync),
+      onPress: toggleAutoSync,
       description: t('auto_sync_desc'),
       color: '#2196F3'
+    },
+    {
+      id: 'health',
+      label: t('health_sync'),
+      icon: 'heart',
+      type: 'toggle',
+      value: healthSync,
+      onPress: toggleHealthSync,
+      description: healthSync ? t('health_sync_desc_on') : t('health_sync_desc_off'),
+      color: '#E91E63'
     },
   ];
 
@@ -67,8 +163,8 @@ export default function SettingsScreen() {
       label: t('push_notif'),
       icon: 'notifications',
       type: 'toggle',
-      value: pushNotif,
-      onPress: () => setPushNotif(!pushNotif),
+      value: pushNotifications,
+      onPress: togglePushNotifications,
       description: t('push_notif_desc'),
       color: '#FF9800'
     },
@@ -77,8 +173,8 @@ export default function SettingsScreen() {
       label: t('dhikr'),
       icon: 'book',
       type: 'toggle',
-      value: dhikr,
-      onPress: () => setDhikr(!dhikr),
+      value: dhikrReminders,
+      onPress: toggleDhikrReminders,
       description: t('dhikr_desc'),
       color: '#009688'
     },
@@ -87,10 +183,18 @@ export default function SettingsScreen() {
       label: t('sound'),
       icon: 'volume-high',
       type: 'toggle',
-      value: sound,
-      onPress: () => setSound(!sound),
+      value: soundEnabled,
+      onPress: toggleSoundEnabled,
       description: t('sound_desc'),
       color: '#673AB7'
+    },
+    {
+      id: 'test_notif',
+      label: t('send_test_notif'),
+      icon: 'paper-plane',
+      type: 'link',
+      onPress: handleTestNotification,
+      color: '#7C4DFF'
     }
   ];
 
@@ -120,8 +224,8 @@ export default function SettingsScreen() {
       label: t('units'),
       icon: 'speedometer',
       type: 'select',
-      description: t('units_desc'),
-      onPress: () => Alert.alert(t('units'), t('units_desc')),
+      description: units === 'km' ? t('units_desc_km') : t('units_desc_miles'),
+      onPress: handleUnitsChange,
       color: '#E91E63'
     }
   ];
@@ -131,7 +235,12 @@ export default function SettingsScreen() {
     { id: 'privacy', label: t('privacy'), icon: 'shield-checkmark', type: 'link', onPress: () => router.push('/privacy'), color: '#2196F3' },
     { id: 'terms', label: t('terms'), icon: 'document-text', type: 'link', onPress: () => router.push('/terms_of_service'), color: '#607D8B' },
     { id: 'about', label: t('about'), icon: 'information-circle', type: 'link', onPress: () => router.push('/info-page'), color: '#9C27B0' },
-    { id: 'rate', label: t('rate'), icon: 'star', type: 'link', onPress: () => Alert.alert(t('rate'), "Coming soon on Store!"), color: '#FFC107' },
+    { id: 'share', label: t('share_app'), icon: 'share-social', type: 'link', description: t('share_app_desc'), onPress: handleShareApp, color: '#FF7043' },
+    ...(SUPPORT_EMAIL.length > 0
+      ? [{ id: 'support', label: t('support'), icon: 'mail' as keyof typeof Ionicons.glyphMap, type: 'link' as const, description: t('support_desc'), onPress: handleSupport, color: '#00ACC1' }]
+      : []),
+    { id: 'disclaimer', label: t('disclaimer'), icon: 'alert-circle', type: 'link', onPress: () => router.push('/disclaimer'), color: '#FF9800' },
+    { id: 'rate', label: t('rate'), icon: 'star', type: 'link', onPress: handleRateApp, color: '#FFC107' },
   ];
 
   const renderSettingItem = (item: SettingItem) => (
@@ -142,9 +251,14 @@ export default function SettingsScreen() {
       activeOpacity={0.7}
     >
       <View style={styles.settingLeft}>
-        <View style={[styles.iconContainer, { backgroundColor: item.color + '20' }]}> 
-          <Ionicons name={item.icon} size={22} color={item.color || colors.icon} />
-        </View>
+        <LinearGradient
+          colors={[item.color || colors.icon, item.color || colors.icon]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.iconContainer}
+        >
+          <Ionicons name={item.icon} size={20} color="#FFF" />
+        </LinearGradient>
         <View style={styles.settingText}>
           <Text style={[styles.settingLabel, { color: colors.text, textAlign: language === 'ar' ? 'right' : 'left' }]}>{item.label}</Text>
           {item.description && (
@@ -193,10 +307,45 @@ export default function SettingsScreen() {
         {renderSection(t('sec_notifications'), notificationSettings)}
         {renderSection(t('sec_appearance'), appearanceSettings)}
         {renderSection(t('sec_other'), otherSettings)}
+
+        {diag && (
+          <View style={styles.section} key="pedometer-diagnostics">
+            <Text style={[styles.sectionTitle, { color: colors.subText, textAlign: language === 'ar' ? 'right' : 'left' }]}>
+              {language === 'ar' ? 'تشخيص العدّاد (مؤقت)' : 'Pedometer diagnostics (temporary)'}
+            </Text>
+            <View style={[styles.sectionContent, { backgroundColor: colors.card, padding: 16 }]}>
+              {[
+                ['Accounted today', String(diag.accountedToday)],
+                ['OS total (last read)', `${diag.lastOsTotal ?? '—'} · ${ago(diag.lastOsReadAt)} ago`],
+                ['Watch cumulative', `${diag.lastCumulative ?? '—'} · event ${ago(diag.lastWatchEventAt)} ago`],
+                ['Watch-implied total', String(diag.lastImpliedTotal ?? '—')],
+                ['Health total', String(diag.lastHealthTotal ?? '—')],
+                ['Accel detected', `${diag.accelDetected} · sample ${ago(diag.lastAccelSampleAt)} ago`],
+                ['Accel-implied total', String(diag.lastAccelImpliedTotal ?? '—')],
+                ['Last reconcile', `${ago(diag.lastReconcileAt)} ago · +${diag.lastNewSteps}`],
+                ['Watch re-subscribes', String(diag.resubscribes)],
+                ['Last error', diag.lastError ?? '—'],
+              ].map(([label, value]) => (
+                <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
+                  <Text style={{ color: colors.subText, fontSize: 13 }}>{label}</Text>
+                  <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600' }}>{value}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
         
         <TouchableOpacity
+          style={[styles.logoutButton, { flexDirection: language === 'ar' ? 'row-reverse' : 'row' }]}
+          onPress={handleLogout}
+        >
+          <Ionicons name="log-out-outline" size={20} color="#4A5568" />
+          <Text style={styles.logoutText}>{t('logout')}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
           style={[styles.deleteButton, { flexDirection: language === 'ar' ? 'row-reverse' : 'row' }]}
-          onPress={() => Alert.alert(t('delete_account'), t('delete_confirm'))}
+          onPress={handleDeleteAccount}
         >
           <Ionicons name="trash-outline" size={20} color="#E53935" />
           <Text style={styles.deleteText}>{t('delete_account')}</Text>
@@ -234,6 +383,10 @@ const styles = StyleSheet.create({
   settingText: { flex: 1 },
   settingLabel: { fontSize: 16, fontWeight: '500' },
   settingDescription: { fontSize: 12, marginTop: 3 },
+  logoutButton: {
+    alignItems: 'center', justifyContent: 'center', marginHorizontal: 20, paddingVertical: 16, backgroundColor: '#ECEFF1', borderRadius: 16, gap: 8, marginTop: 10,
+  },
+  logoutText: { fontSize: 16, fontWeight: '600', color: '#37474F' },
   deleteButton: {
     alignItems: 'center', justifyContent: 'center', marginHorizontal: 20, paddingVertical: 16, backgroundColor: '#FFEBEE', borderRadius: 16, gap: 8, marginTop: 10,
   },

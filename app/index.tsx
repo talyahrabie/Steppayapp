@@ -11,6 +11,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useApp } from './context/AppContext';
 
 const { width, height } = Dimensions.get('window');
 
@@ -35,6 +36,7 @@ const fitnessIcons = [
 ];
 
 export default function SplashScreen() {
+  const { colors, t, theme } = useApp();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.8)).current;
   const iconAnims = useRef(fitnessIcons.map(() => new Animated.Value(0))).current;
@@ -73,8 +75,8 @@ export default function SplashScreen() {
   };
 
   return (
-    <View style={styles.container}>
-      <StatusBar barStyle="dark-content" />
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
       
       {/* Background pattern */}
       <View style={styles.patternContainer}>
@@ -122,7 +124,7 @@ export default function SplashScreen() {
         </View>
 
         {/* Tagline */}
-        <Text style={styles.tagline}>Walk... Earn... and enjoy your health</Text>
+        <Text style={[styles.tagline, { color: colors.subText }]}>{t('splash_tagline')}</Text>
 
         {/* Get Started Button */}
         <TouchableOpacity
@@ -136,7 +138,7 @@ export default function SplashScreen() {
             end={{ x: 1, y: 0 }}
             style={styles.buttonGradient}
           >
-            <Text style={styles.buttonText}>Get Started</Text>
+            <Text style={styles.buttonText}>{t('splash_get_started')}</Text>
             <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
           </LinearGradient>
         </TouchableOpacity>
@@ -144,11 +146,21 @@ export default function SplashScreen() {
 
       {/* Footer */}
       <View style={styles.footer}>
-        <Text style={styles.footerText}>
-          By continuing, you agree to our{' '}
-          <Text style={styles.footerLink}>Terms of Service</Text>
-          {' '}and{' '}
-          <Text style={styles.footerLink}>Privacy Policy</Text>
+        <Text style={[styles.footerText, { color: colors.subText }]}>
+          {t('splash_agree_prefix')}{' '}
+          <Text
+            style={styles.footerLink}
+            onPress={() => router.push('/terms_of_service')}
+          >
+            {t('terms')}
+          </Text>
+          {' '}{t('splash_and')}{' '}
+          <Text
+            style={styles.footerLink}
+            onPress={() => router.push('/privacy')}
+          >
+            {t('privacy')}
+          </Text>
         </Text>
       </View>
     </View>
@@ -161,7 +173,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   patternContainer: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   patternIcon: {
     position: 'absolute',

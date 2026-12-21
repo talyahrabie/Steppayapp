@@ -1,21 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  StyleSheet, View, Text, TextInput, TouchableOpacity, ScrollView, Alert, SafeAreaView, KeyboardAvoidingView, Platform
+import {
+  StyleSheet, View, Text, TextInput, TouchableOpacity, ScrollView, Alert, SafeAreaView, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import AsyncStorage from '@react-native-async-storage/async-storage'; // استدعاء المخزن
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from '../lib/supabase';
+import { pushLocalProfile } from '../lib/profileSync';
+import { useApp } from './context/AppContext';
 
 export default function PersonalDetailsScreen() {
   const router = useRouter();
+  const { colors, t, language } = useApp();
+  const isAr = language === 'ar';
 
-  // الحالة المبدئية (فاضية لحد ما نحمل البيانات)
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [age, setAge] = useState('');
 
-  // 1. أول ما الصفحة تفتح، نجيب البيانات المتسجلة
   useEffect(() => {
     const loadUserData = async () => {
       try {
@@ -24,122 +27,134 @@ export default function PersonalDetailsScreen() {
         const savedPhone = await AsyncStorage.getItem('user_phone');
         const savedAge = await AsyncStorage.getItem('user_age');
 
-        // لو لقينا بيانات متسجلة نعرضها، لو مفيش نعرض القيم الافتراضية
-        setName(savedName || 'Ahmed'); 
-        setEmail(savedEmail || 'rabeead@hotmail.com');
-        setPhone(savedPhone || '+20 123 456 7890');
-        setAge(savedAge || '28');
-        
+        if (savedName) setName(savedName);
+        if (savedPhone) setPhone(savedPhone);
+        if (savedAge) setAge(savedAge);
+
+        if (savedEmail) {
+          setEmail(savedEmail);
+        } else {
+          const { data } = await supabase.auth.getUser();
+          if (data.user?.email) setEmail(data.user.email);
+          const metaName = (data.user?.user_metadata?.full_name || data.user?.user_metadata?.name) as string | undefined;
+          if (!savedName && metaName) setName(metaName);
+        }
       } catch (e) {
         console.error('فشل في تحميل البيانات', e);
       }
     };
-
     loadUserData();
   }, []);
 
-  // 2. دالة الحفظ (بتخزن في الذاكرة الدائمة)
   const handleSave = async () => {
+    if (!name.trim()) {
+      Alert.alert(t('pd_err_name'));
+      return;
+    }
+    const ageNum = Number(age);
+    if (!age.trim() || Number.isNaN(ageNum) || ageNum < 5 || ageNum > 120) {
+      Alert.alert(t('pd_err_age'));
+      return;
+    }
+    if (phone.trim() && !/^[+\d][\d\s-]{6,}$/.test(phone.trim())) {
+      Alert.alert(t('pd_err_phone'));
+      return;
+    }
     try {
-      // حفظ كل حقل لوحده
+      // Email is read-only (login email) — never overwrite user_email with an edited value.
       await AsyncStorage.setItem('user_name', name);
-      await AsyncStorage.setItem('user_email', email);
       await AsyncStorage.setItem('user_phone', phone);
       await AsyncStorage.setItem('user_age', age);
 
-      Alert.alert("نجاح", "تم تحديث بياناتك وحفظها بنجاح! ✅", [
-        { text: "OK", onPress: () => router.back() }
+      // Fire-and-forget cloud push (fail-soft inside pushLocalProfile).
+      (async () => {
+        try {
+          const { data } = await supabase.auth.getSession();
+          const userId = data.session?.user?.id;
+          if (userId) {
+            const avatarUrl = await AsyncStorage.getItem('user_image');
+            await pushLocalProfile(userId, { displayName: name, avatarUrl });
+          }
+        } catch { /* fail-soft */ }
+      })();
+
+      Alert.alert(t('pd_saved'), undefined, [
+        { text: 'OK', onPress: () => router.back() },
       ]);
-      
     } catch (e) {
-      Alert.alert("خطأ", "حصلت مشكلة أثناء الحفظ، حاول تاني.");
+      Alert.alert('Error', 'Could not save. Please try again.');
     }
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView 
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={{ flex: 1 }}
-      >
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.scrollContent}>
-          
-          <View style={styles.header}>
+          <View style={[styles.header, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
             <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-              <Ionicons name="arrow-back" size={24} color="#333" />
+              <Ionicons name={isAr ? 'arrow-forward' : 'arrow-back'} size={24} color={colors.text} />
             </TouchableOpacity>
-            <Text style={styles.headerTitle}>بياناتي الشخصية</Text>
+            <Text style={[styles.headerTitle, { color: colors.text }]}>{t('pd_title')}</Text>
           </View>
 
-          <View style={styles.formContainer}>
-            <InputField 
-              label="الاسم" 
-              icon="person-outline" 
-              value={name} 
-              onChangeText={setName} 
-            />
-            <InputField 
-              label="البريد الإلكتروني" 
-              icon="mail-outline" 
-              value={email} 
-              onChangeText={setEmail} 
-              keyboardType="email-address" 
-            />
-            <InputField 
-              label="رقم الهاتف" 
-              icon="call-outline" 
-              value={phone} 
-              onChangeText={setPhone} 
-              keyboardType="phone-pad" 
-            />
-            <InputField 
-              label="العمر" 
-              icon="calendar-outline" 
-              value={age} 
-              onChangeText={setAge} 
-              keyboardType="numeric" 
-            />
+          <View style={[styles.formContainer, { backgroundColor: colors.card }]}>
+            <InputField label={t('pd_name')} icon="person-outline" value={name} onChangeText={setName} colors={colors} isAr={isAr} />
+            <View style={styles.inputGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>{t('pd_email')}</Text>
+              <View style={[styles.inputContainer, { backgroundColor: colors.background, borderColor: colors.border, opacity: 0.7 }]}>
+                <Ionicons name="mail-outline" size={20} color={colors.subText} style={styles.icon} />
+                <TextInput
+                  style={[styles.input, { color: colors.subText }]}
+                  value={email}
+                  editable={false}
+                  keyboardType="email-address"
+                  placeholderTextColor={colors.subText}
+                />
+              </View>
+              <Text style={[styles.hint, { color: colors.subText }]}>{t('pd_login_email_hint')}</Text>
+            </View>
+            <InputField label={t('pd_phone')} icon="call-outline" value={phone} onChangeText={setPhone} keyboardType="phone-pad" colors={colors} isAr={isAr} />
+            <InputField label={t('pd_age')} icon="calendar-outline" value={age} onChangeText={setAge} keyboardType="numeric" colors={colors} isAr={isAr} />
           </View>
 
           <TouchableOpacity style={styles.saveButton} onPress={handleSave}>
-            <Text style={styles.saveButtonText}>حفظ التعديلات</Text>
+            <Text style={styles.saveButtonText}>{t('save_changes')}</Text>
           </TouchableOpacity>
-
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-// (نفس المكون الفرعي للتصميم)
-const InputField = ({ label, icon, value, onChangeText, keyboardType }: any) => (
+const InputField = ({ label, icon, value, onChangeText, keyboardType, colors }: any) => (
   <View style={styles.inputGroup}>
-    <Text style={styles.label}>{label}</Text>
-    <View style={styles.inputContainer}>
-      <Ionicons name={icon} size={20} color="#666" style={styles.icon} />
+    <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
+    <View style={[styles.inputContainer, { backgroundColor: colors.background, borderColor: colors.border }]}>
+      <Ionicons name={icon} size={20} color={colors.subText} style={styles.icon} />
       <TextInput
-        style={styles.input}
+        style={[styles.input, { color: colors.text }]}
         value={value}
         onChangeText={onChangeText}
         keyboardType={keyboardType}
-        placeholderTextColor="#999"
+        placeholderTextColor={colors.subText}
       />
     </View>
   </View>
 );
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F7FA' },
+  container: { flex: 1 },
   scrollContent: { padding: 20 },
-  header: { flexDirection: 'row', alignItems: 'center', marginBottom: 30, marginTop: 10 },
+  header: { alignItems: 'center', marginBottom: 30, marginTop: 10 },
   backButton: { marginRight: 15, padding: 5 },
-  headerTitle: { fontSize: 22, fontWeight: 'bold', color: '#333' },
-  formContainer: { backgroundColor: 'white', borderRadius: 20, padding: 20, marginBottom: 25 },
+  headerTitle: { fontSize: 22, fontWeight: 'bold' },
+  formContainer: { borderRadius: 20, padding: 20, marginBottom: 25 },
   inputGroup: { marginBottom: 20 },
-  label: { fontSize: 14, fontWeight: '600', color: '#333', marginBottom: 8, marginLeft: 5 },
-  inputContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F9F9F9', borderRadius: 12, paddingHorizontal: 15, height: 50, borderWidth: 1, borderColor: '#EEEEEE' },
+  label: { fontSize: 14, fontWeight: '600', marginBottom: 8, marginLeft: 5 },
+  hint: { fontSize: 12, marginTop: 6, marginLeft: 5 },
+  inputContainer: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, paddingHorizontal: 15, height: 50, borderWidth: 1 },
   icon: { marginRight: 10 },
-  input: { flex: 1, fontSize: 16, color: '#333', textAlign: 'left' },
+  input: { flex: 1, fontSize: 16, textAlign: 'left' },
   saveButton: { backgroundColor: '#4A90E2', paddingVertical: 16, borderRadius: 15, alignItems: 'center' },
   saveButtonText: { color: 'white', fontSize: 18, fontWeight: 'bold' },
 });
