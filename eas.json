@@ -1,1 +1,33 @@
-{"build":{"development":{"developmentClient":true,"distribution":"internal","env":{"NPM_CONFIG_LEGACY_PEER_DEPS":"true"}},"preview":{"distribution":"internal","env":{"NPM_CONFIG_LEGACY_PEER_DEPS":"true"}},"production":{"android":{"buildType":"app-bundle"},"env":{"NPM_CONFIG_LEGACY_PEER_DEPS":"true"}}},"cli":{"appVersionSource":"local","version":">= 7.0.0"}}
+{
+  "build": {
+    "development": {
+      "environment": "development",
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true"
+      }
+    },
+    "preview": {
+      "environment": "preview",
+      "distribution": "internal",
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true"
+      }
+    },
+    "production": {
+      "environment": "production",
+      "distribution": "store",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true"
+      }
+    }
+  },
+  "cli": {
+    "appVersionSource": "local",
+    "version": ">= 7.0.0"
+  }
+}
