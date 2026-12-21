@@ -19,7 +19,7 @@ initSentry();
 initNotificationHandler();
 
 // Routes reachable without a session (after onboarding has been seen).
-const PUBLIC_ROUTES = new Set(['login', 'onboarding', 'privacy', 'terms_of_service', 'info-page']);
+const PUBLIC_ROUTES = new Set(['login', 'onboarding', 'privacy', 'terms_of_service', 'info-page', 'disclaimer']);
 
 /**
  * Auth gate:
@@ -123,9 +123,9 @@ function AuthGate() {
       <Stack.Screen name="achievements" />
       <Stack.Screen name="history" />
       <Stack.Screen name="media" />
-      <Stack.Screen name="notifications" />
       <Stack.Screen name="personal_details" />
       <Stack.Screen name="privacy" />
+      <Stack.Screen name="disclaimer" />
       <Stack.Screen name="terms_of_service" />
       <Stack.Screen name="info-page" />
     </Stack>

@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 // استيراد مكتبة supabase (العميل الموحّد للمشروع السحابي)
 import { supabase } from '../lib/supabase';
+import { useApp } from './context/AppContext';
 import {
   signInWithSocialProvider,
   isSocialAuthEnabled,
@@ -25,9 +26,15 @@ import {
 } from '../lib/auth';
 
 export default function LoginScreen() {
+  const { colors, t, language } = useApp();
+  const isAr = language === 'ar';
+  const googleEnabled = isSocialAuthEnabled('google');
+  const appleEnabled = isSocialAuthEnabled('apple');
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [consent, setConsent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showEmailForm, setShowEmailForm] = useState(false);
 
@@ -37,10 +44,7 @@ export default function LoginScreen() {
   // المستخدم بصراحة أن الدخول بجوجل غير مُعدّ بعد، بدلاً من "قريباً".
   const handleGoogleLogin = async () => {
     if (!isSocialAuthEnabled('google')) {
-      Alert.alert(
-        'Google sign-in not configured',
-        'Google sign-in is not configured yet. Enable the Google provider in the Supabase dashboard and set EXPO_PUBLIC_GOOGLE_AUTH_ENABLED=true.'
-      );
+      Alert.alert(t('login_unavailable'));
       return;
     }
     setLoading(true);
@@ -62,10 +66,7 @@ export default function LoginScreen() {
       return;
     }
     if (!isSocialAuthEnabled('apple')) {
-      Alert.alert(
-        'Apple sign-in not configured',
-        'Apple sign-in is not configured yet. Enable the Apple provider in the Supabase dashboard and set EXPO_PUBLIC_APPLE_AUTH_ENABLED=true.'
-      );
+      Alert.alert(t('login_unavailable'));
       return;
     }
     setLoading(true);
@@ -94,6 +95,10 @@ export default function LoginScreen() {
 
   // --- هذا هو الجزء المهم الذي تم تعديله ---
   const handleEmailAuth = async () => {
+    if (isSignUp && !consent) {
+      Alert.alert(t('login_consent_required'));
+      return;
+    }
     if (!email || !password) {
       Alert.alert('Error', 'Please enter email and password');
       return;
@@ -144,8 +149,8 @@ export default function LoginScreen() {
 
   if (showEmailForm) {
     return (
-      <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="dark-content" />
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+        <StatusBar barStyle={colors.text === '#FFFFFF' ? 'light-content' : 'dark-content'} />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.keyboardView}
@@ -155,24 +160,38 @@ export default function LoginScreen() {
               style={styles.backButton}
               onPress={() => setShowEmailForm(false)}
             >
-              <Ionicons name="arrow-back" size={24} color="#4A5568" />
+              <Ionicons name={isAr ? "arrow-forward" : "arrow-back"} size={24} color={colors.text} />
             </TouchableOpacity>
 
-            <Text style={styles.formTitle}>
-              {isSignUp ? 'Create Account' : 'Welcome Back'}
+            <Text style={[styles.formTitle, { color: colors.text }]}>
+              {isSignUp ? t('login_create_account') : t('login_welcome')}
             </Text>
-            <Text style={styles.formSubtitle}>
+            <Text style={[styles.formSubtitle, { color: colors.subText }]}>
               {isSignUp
                 ? 'Sign up to start tracking your steps'
                 : 'Sign in to continue your journey'}
             </Text>
 
-            <View style={styles.inputContainer}>
-              <Ionicons name="mail-outline" size={20} color="#888" style={styles.inputIcon} />
+            {isSignUp && (
+              <View style={[styles.inputContainer, { backgroundColor: colors.card }]}>
+                <Ionicons name="person-outline" size={20} color={colors.subText} style={styles.inputIcon} />
+                <TextInput
+                  style={[styles.input, { color: colors.text }]}
+                  placeholder={t('login_name')}
+                  placeholderTextColor={colors.subText}
+                  value={name}
+                  onChangeText={setName}
+                  autoCapitalize="words"
+                />
+              </View>
+            )}
+
+            <View style={[styles.inputContainer, { backgroundColor: colors.card }]}>
+              <Ionicons name="mail-outline" size={20} color={colors.subText} style={styles.inputIcon} />
               <TextInput
-                style={styles.input}
-                placeholder="Email address"
-                placeholderTextColor="#888"
+                style={[styles.input, { color: colors.text }]}
+                placeholder={t('login_email')}
+                placeholderTextColor={colors.subText}
                 value={email}
                 onChangeText={setEmail}
                 keyboardType="email-address"
@@ -180,12 +199,12 @@ export default function LoginScreen() {
               />
             </View>
 
-            <View style={styles.inputContainer}>
-              <Ionicons name="lock-closed-outline" size={20} color="#888" style={styles.inputIcon} />
+            <View style={[styles.inputContainer, { backgroundColor: colors.card }]}>
+              <Ionicons name="lock-closed-outline" size={20} color={colors.subText} style={styles.inputIcon} />
               <TextInput
-                style={styles.input}
-                placeholder="Password"
-                placeholderTextColor="#888"
+                style={[styles.input, { color: colors.text }]}
+                placeholder={t('login_password')}
+                placeholderTextColor={colors.subText}
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry
@@ -194,8 +213,32 @@ export default function LoginScreen() {
 
             {!isSignUp && (
               <TouchableOpacity style={styles.forgotPassword} onPress={handleForgotPassword}>
-                <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+                <Text style={styles.forgotPasswordText}>{t('login_forgot')}</Text>
               </TouchableOpacity>
+            )}
+
+            {isSignUp && (
+              <View style={styles.consentBlock}>
+                <TouchableOpacity
+                  style={[styles.consentRow, { flexDirection: isAr ? 'row-reverse' : 'row' }]}
+                  onPress={() => setConsent(!consent)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: consent }}
+                >
+                  <View style={[styles.checkbox, { borderColor: colors.border, backgroundColor: colors.card }]}>
+                    {consent && <Ionicons name="checkmark" size={16} color={colors.icon} />}
+                  </View>
+                  <Text style={[styles.consentText, { color: colors.text }]}>{t('login_consent')}</Text>
+                </TouchableOpacity>
+                <View style={[styles.consentLinks, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
+                  <TouchableOpacity onPress={() => router.push('/terms_of_service')}>
+                    <Text style={styles.consentLink}>{t('terms')}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => router.push('/privacy')}>
+                    <Text style={styles.consentLink}>{t('privacy')}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
             )}
 
             <TouchableOpacity
@@ -211,7 +254,7 @@ export default function LoginScreen() {
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <Text style={styles.submitText}>
-                    {isSignUp ? 'Sign Up' : 'Sign In'}
+                    {isSignUp ? t('login_signup') : t('login_signin')}
                   </Text>
                 )}
               </LinearGradient>
@@ -221,10 +264,10 @@ export default function LoginScreen() {
               style={styles.switchMode}
               onPress={() => setIsSignUp(!isSignUp)}
             >
-              <Text style={styles.switchModeText}>
-                {isSignUp ? 'Already have an account? ' : "Don't have an account? "}
+              <Text style={[styles.switchModeText, { color: colors.subText }]}>
+                {isSignUp ? t('login_have_account') + ' ' : t('login_no_account') + ' '}
                 <Text style={styles.switchModeLink}>
-                  {isSignUp ? 'Sign In' : 'Sign Up'}
+                  {isSignUp ? t('login_signin') : t('login_signup')}
                 </Text>
               </Text>
             </TouchableOpacity>
@@ -235,9 +278,9 @@ export default function LoginScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" />
-      
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={colors.text === '#FFFFFF' ? 'light-content' : 'dark-content'} />
+
       <View style={styles.content}>
         {/* Illustration */}
         <View style={styles.illustrationContainer}>
@@ -254,11 +297,12 @@ export default function LoginScreen() {
           <Text style={styles.logoPP}>PP</Text>
           <Text style={styles.logoay}>ay</Text>
         </Text>
-        <Text style={styles.tagline}>Quick & secure access to your activity</Text>
+        <Text style={[styles.tagline, { color: colors.subText }]}>Quick & secure access to your activity</Text>
 
         {/* Login Buttons */}
         <View style={styles.buttonsContainer}>
-          {/* Google */}
+          {/* Google — hidden unless EXPO_PUBLIC_GOOGLE_AUTH_ENABLED is on (via isSocialAuthEnabled) */}
+          {googleEnabled && (
           <TouchableOpacity
             style={styles.socialButton}
             onPress={handleGoogleLogin}
@@ -276,8 +320,10 @@ export default function LoginScreen() {
               <Text style={styles.socialButtonText}>Continue with Google</Text>
             </LinearGradient>
           </TouchableOpacity>
+          )}
 
-          {/* Apple */}
+          {/* Apple — hidden unless EXPO_PUBLIC_APPLE_AUTH_ENABLED is on */}
+          {appleEnabled && (
           <TouchableOpacity
             style={styles.socialButton}
             onPress={handleAppleLogin}
@@ -290,8 +336,13 @@ export default function LoginScreen() {
               <Text style={styles.appleButtonText}>Continue with Apple</Text>
             </View>
           </TouchableOpacity>
+          )}
 
-          {/* Email/Phone */}
+          {(googleEnabled || appleEnabled) && (
+            <Text style={[styles.orText, { color: colors.subText }]}>{t('login_or')}</Text>
+          )}
+
+          {/* Email */}
           <TouchableOpacity
             style={styles.socialButton}
             onPress={() => setShowEmailForm(true)}
@@ -304,7 +355,7 @@ export default function LoginScreen() {
               <View style={styles.socialIconContainer}>
                 <Ionicons name="mail" size={20} color="#FFFFFF" />
               </View>
-              <Text style={styles.socialButtonText}>Email/Phone</Text>
+              <Text style={styles.socialButtonText}>{t('login_continue_email')}</Text>
             </LinearGradient>
           </TouchableOpacity>
         </View>
@@ -317,8 +368,8 @@ export default function LoginScreen() {
             setShowEmailForm(true);
           }}
         >
-          <Text style={styles.signUpText}>
-            New to StePPay? <Text style={styles.signUpBold}>Sign Up</Text>
+          <Text style={[styles.signUpText, { color: colors.subText }]}>
+            {t('login_no_account')} <Text style={[styles.signUpBold, { color: colors.text }]}>{t('login_signup')}</Text>
           </Text>
         </TouchableOpacity>
 
@@ -539,6 +590,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#666666',
   },
+  orText: { textAlign: 'center', fontSize: 13, fontWeight: '600', marginVertical: 2 },
+  consentBlock: { marginBottom: 20 },
+  consentRow: { alignItems: 'center', gap: 10 },
+  checkbox: { width: 24, height: 24, borderRadius: 6, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  consentText: { flex: 1, fontSize: 13 },
+  consentLinks: { gap: 16, marginTop: 8, paddingHorizontal: 34 },
+  consentLink: { fontSize: 13, fontWeight: '700', color: '#4A90E2', textDecorationLine: 'underline' },
   switchModeLink: {
     fontWeight: '700',
     color: '#4A90E2',

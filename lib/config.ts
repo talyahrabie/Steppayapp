@@ -74,6 +74,25 @@ export const levelForXp = (xp: number): LevelName => {
 /** AsyncStorage key recording that the user has completed onboarding. */
 export const ONBOARDING_SEEN_KEY = 'has_seen_onboarding';
 
+/**
+ * Technical-support email shown in Settings → Support and About.
+ *
+ * EMPTY until the owner creates the address and supplies it (owner
+ * decision pending, 2026-11-29). While empty, the Support rows stay
+ * hidden so the app never shows a dead contact channel; once set, the
+ * rows appear and open `mailto:` links. The Privacy Policy's rights
+ * section points users at this in-app support channel.
+ */
+export const SUPPORT_EMAIL = 'Steppay26@gmail.com';
+
+/**
+ * Message used by the "Share the app" action (Settings + About).
+ * Wording approved by the owner as-is on 2026-12-21. A store link
+ * will be appended at publish time once the store listings exist.
+ */
+export const SHARE_MESSAGE =
+  'امشِ واربح مع StePPay — حوّل خطواتك اليومية إلى نقاط ومكافآت';
+
 /** Format a Date as a local `YYYY-MM-DD` key (used for daily step records). */
 export const toDateKey = (date: Date): string => {
   const year = date.getFullYear();

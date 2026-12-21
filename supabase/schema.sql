@@ -3,7 +3,8 @@
 --
 -- Run this in the Supabase dashboard: SQL Editor → New query → paste →
 -- Run. It creates the tables the app expects (`daily_steps`,
--- `redemptions`, `step_flags`, `user_push_tokens`, `analytics_events`)
+-- `redemptions`, `step_flags`, `user_push_tokens`, `analytics_events`,
+-- `profiles` + the `avatars` storage bucket)
 -- and locks them down with Row Level Security so the public anon key
 -- can only ever touch the signed-in user's own rows.
 --
@@ -46,6 +47,33 @@ create table if not exists public.daily_steps (
   updated_at    timestamptz not null default now(),
   unique (user_id, date)
 );
+
+-- For pre-existing daily_steps tables (CREATE IF NOT EXISTS above skips
+-- them, so columns added later never landed — live-verified 2026-12-21:
+-- the old table carried steps_count instead of steps, which silently
+-- blocked every cloud sync). Rename the legacy column, then add any
+-- missing columns. All guarded, safe to re-run:
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'daily_steps'
+               and column_name = 'steps_count')
+     and not exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'daily_steps'
+               and column_name = 'steps') then
+    alter table public.daily_steps rename column steps_count to steps;
+  end if;
+end $$;
+
+alter table public.daily_steps add column if not exists steps         integer        not null default 0;
+alter table public.daily_steps add column if not exists distance_km   numeric(10, 2) not null default 0;
+alter table public.daily_steps add column if not exists calories      integer        not null default 0;
+alter table public.daily_steps add column if not exists points_earned integer        not null default 0;
+alter table public.daily_steps add column if not exists goal_reached  boolean        not null default false;
+alter table public.daily_steps add column if not exists created_at    timestamptz    not null default now();
+alter table public.daily_steps add column if not exists updated_at    timestamptz    not null default now();
+create unique index if not exists daily_steps_user_date_uidx
+  on public.daily_steps (user_id, date);
 
 create table if not exists public.redemptions (
   id            bigint generated always as identity primary key,
@@ -210,3 +238,71 @@ create policy "analytics_events: insert own or anonymous"
   on public.analytics_events for insert
   with check (user_id is null or auth.uid() = user_id);
 
+-- a new device restores the profile. Own-row RLS throughout.
+create table if not exists public.profiles (
+  id           uuid primary key references auth.users (id) on delete cascade,
+  display_name text,
+  avatar_url   text,
+  updated_at   timestamptz not null default now()
+);
+
+alter table public.profiles enable row level security;
+
+drop policy if exists "profiles: select own" on public.profiles;
+create policy "profiles: select own"
+  on public.profiles for select
+  using (auth.uid() = id);
+
+drop policy if exists "profiles: insert own" on public.profiles;
+create policy "profiles: insert own"
+  on public.profiles for insert
+  with check (auth.uid() = id);
+
+-- The sync upsert's ON CONFLICT path performs an UPDATE.
+drop policy if exists "profiles: update own" on public.profiles;
+create policy "profiles: update own"
+  on public.profiles for update
+  using (auth.uid() = id)
+  with check (auth.uid() = id);
+
+-- ── Avatars storage bucket (profile cloud sync, 2026-11-29) ───────────────
+-- Public-read bucket (avatars are display images; the app loads them by
+-- URL) with writes restricted to each user's own folder:
+-- objects live at "<user_id>/avatar.jpg" and the policies below key on
+-- that first path segment.
+insert into storage.buckets (id, name, public)
+values ('avatars', 'avatars', true)
+on conflict (id) do nothing;
+
+drop policy if exists "avatars: public read" on storage.objects;
+create policy "avatars: public read"
+  on storage.objects for select
+  using (bucket_id = 'avatars');
+
+drop policy if exists "avatars: insert own folder" on storage.objects;
+create policy "avatars: insert own folder"
+  on storage.objects for insert
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "avatars: update own folder" on storage.objects;
+create policy "avatars: update own folder"
+  on storage.objects for update
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  )
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "avatars: delete own folder" on storage.objects;
+create policy "avatars: delete own folder"
+  on storage.objects for delete
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );

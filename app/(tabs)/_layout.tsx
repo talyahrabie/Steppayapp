@@ -25,28 +25,28 @@ export default function TabLayout() {
         name="home"
         options={{
           tabBarLabel: t('nav_home'), // استخدام الترجمة
-          tabBarIcon: ({ color, size }) => <Ionicons name="home" size={size} color={asIconColor(color)} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'home' : 'home-outline'} size={size} color={asIconColor(color)} />,
         }}
       />
       <Tabs.Screen
         name="activity"
         options={{
           tabBarLabel: t('nav_activity'), // استخدام الترجمة
-          tabBarIcon: ({ color, size }) => <Ionicons name="fitness" size={size} color={asIconColor(color)} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'fitness' : 'fitness-outline'} size={size} color={asIconColor(color)} />,
         }}
       />
       <Tabs.Screen
         name="rewards"
         options={{
           tabBarLabel: t('nav_rewards'), // استخدام الترجمة
-          tabBarIcon: ({ color, size }) => <Ionicons name="gift" size={size} color={asIconColor(color)} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'gift' : 'gift-outline'} size={size} color={asIconColor(color)} />,
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
           tabBarLabel: t('nav_profile'), // استخدام الترجمة
-          tabBarIcon: ({ color, size }) => <Ionicons name="person" size={size} color={asIconColor(color)} />,
+          tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'person' : 'person-outline'} size={size} color={asIconColor(color)} />,
         }}
       />
       <Tabs.Screen name="settings" options={{ href: null }} />

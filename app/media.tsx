@@ -8,10 +8,10 @@ import {
   StatusBar,
   TouchableOpacity,
   Image,
-  FlatList,
+  type ImageSourcePropType,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import {
   configureAudioSession,
@@ -28,7 +28,6 @@ interface Track {
   titleAr?: string;
   artist: string;
   duration: string;
-  imageUrl: string;
   category: string;
   /**
    * Stream URL for this track. Tracks without one report an honest
@@ -40,58 +39,18 @@ interface Track {
   audioUrl?: string;
 }
 
-interface Playlist {
-  id: string;
-  title: string;
-  trackCount: number;
-  imageUrl: string;
-  colors: [string, string];
-  /** Category whose first track starts playing when the playlist is tapped. */
-  category: string;
-}
-
-const playlists: Playlist[] = [
-  {
-    id: '1',
-    title: 'Morning Run',
-    trackCount: 3,
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398194158_4bfc8741.jpeg',
-    colors: ['#4A90E2', '#357ABD'],
-    category: 'running',
-  },
-  {
-    id: '2',
-    title: 'Workout Mix',
-    trackCount: 3,
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398198284_17563f2d.jpeg',
-    colors: ['#E53935', '#C62828'],
-    category: 'workout',
-  },
-  {
-    id: '3',
-    title: 'Relaxing Walk',
-    trackCount: 3,
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398201342_97f4fbdd.jpeg',
-    colors: ['#26A69A', '#00897B'],
-    category: 'relaxing',
-  },
-  {
-    id: '4',
-    title: 'Quran Recitation',
-    trackCount: 3,
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398204589_eaa4b862.jpeg',
-    colors: ['#9575CD', '#7E57C2'],
-    category: 'quran',
-  },
-  {
-    id: '5',
-    title: 'Azkar',
-    trackCount: 3,
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398207838_aa4c12b6.jpeg',
-    colors: ['#43A047', '#2E7D32'],
-    category: 'azkar',
-  },
-];
+/**
+ * Category artwork (adopted local assets, one per category) — replaces
+ * the former remote CloudFront URLs. Tracks carry no image of their
+ * own; every row and the Now Playing bar resolve artwork by category.
+ */
+const categoryImages: Record<string, ImageSourcePropType> = {
+  running: require('../assets/img/media/cat-running.jpg'),
+  workout: require('../assets/img/media/cat-workout.jpg'),
+  relaxing: require('../assets/img/media/cat-relaxing.jpg'),
+  quran: require('../assets/img/media/cat-quran.jpg'),
+  azkar: require('../assets/img/media/cat-azkar.jpg'),
+};
 
 /**
  * Audio library v1 (owner-approved structure): 5 categories × 3 tracks.
@@ -109,7 +68,6 @@ const tracks: Track[] = [
     title: 'New Start!',
     artist: 'PIKASONIC',
     duration: '4:12',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398194158_4bfc8741.jpeg',
     category: 'running',
     audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/0/08/New_Start%21_-_PIKASONIC-422729382.mp3',
   },
@@ -118,7 +76,6 @@ const tracks: Track[] = [
     title: 'Speed Energy',
     artist: 'WinnieTheMoog',
     duration: '1:45',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398194158_4bfc8741.jpeg',
     category: 'running',
     audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/2/2f/Speed_Energy_by_WinnieTheMoog.ogg',
   },
@@ -127,7 +84,6 @@ const tracks: Track[] = [
     title: 'Dance of the Electronic Fairies',
     artist: 'Monplaisir',
     duration: '2:21',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398194158_4bfc8741.jpeg',
     category: 'running',
     audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/b/b9/Monplaisir_-_03_-_Dance_of_the_electronic_fairies.ogg',
   },
@@ -137,7 +93,6 @@ const tracks: Track[] = [
     title: 'Miss You',
     artist: 'PIKASONIC',
     duration: '3:55',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398198284_17563f2d.jpeg',
     category: 'workout',
     audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/1/17/Miss_You_-_PIKASONIC-440600472.mp3',
   },
@@ -146,7 +101,6 @@ const tracks: Track[] = [
     title: 'Clap Along With Me',
     artist: 'Sascha Ende',
     duration: '2:56',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398198284_17563f2d.jpeg',
     category: 'workout',
     audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/8/8f/Clap_Along_With_Me_par_Sascha_Ende.mp3',
   },
@@ -155,7 +109,6 @@ const tracks: Track[] = [
     title: 'Game Mode',
     artist: 'WinnieTheMoog',
     duration: '0:40',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398198284_17563f2d.jpeg',
     category: 'workout',
     audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/4/49/Game_Mode_by_WinnieTheMoog.ogg',
   },
@@ -166,7 +119,6 @@ const tracks: Track[] = [
     titleAr: 'أجواء الغابة المسائية',
     artist: 'Nature Sounds',
     duration: '3:11',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398201342_97f4fbdd.jpeg',
     category: 'relaxing',
     audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/6/65/Waidachswald_Oberschefflenz_Abend_20250616_2005.ogg',
   },
@@ -176,7 +128,6 @@ const tracks: Track[] = [
     titleAr: 'أمواج البحر',
     artist: 'Nature Sounds',
     duration: '2:00',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398201342_97f4fbdd.jpeg',
     category: 'relaxing',
     audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/f/f1/Oceanwavescrushing.ogg',
   },
@@ -186,7 +137,6 @@ const tracks: Track[] = [
     titleAr: 'مطر ورعد وطيور',
     artist: 'Nature Sounds',
     duration: '2:14',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398201342_97f4fbdd.jpeg',
     category: 'relaxing',
     audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Rain_thunder_and_birds.ogg',
   },
@@ -197,7 +147,6 @@ const tracks: Track[] = [
     titleAr: 'سورة الفاتحة',
     artist: 'Mishary Alafasy',
     duration: '1:29',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398204589_eaa4b862.jpeg',
     category: 'quran',
     audioUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/1.mp3',
   },
@@ -207,7 +156,6 @@ const tracks: Track[] = [
     titleAr: 'سورة الرحمن',
     artist: 'Mishary Alafasy',
     duration: '11:56',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398204589_eaa4b862.jpeg',
     category: 'quran',
     audioUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/55.mp3',
   },
@@ -217,7 +165,6 @@ const tracks: Track[] = [
     titleAr: 'سورة الملك',
     artist: 'Mishary Alafasy',
     duration: '8:13',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398204589_eaa4b862.jpeg',
     category: 'quran',
     audioUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/67.mp3',
   },
@@ -228,7 +175,6 @@ const tracks: Track[] = [
     titleAr: 'أذكار الصباح',
     artist: 'Azkar',
     duration: '24:31',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398207838_aa4c12b6.jpeg',
     category: 'azkar',
     // Provisional source (Public Domain Mark, owner-approved) — the
     // archive.org file name is percent-encoded, so this URL is
@@ -241,7 +187,6 @@ const tracks: Track[] = [
     titleAr: 'أذكار المساء — الشيخ عمر عبد الكافي',
     artist: 'Sheikh Omar Abdel Kafi',
     duration: '11:44',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398207838_aa4c12b6.jpeg',
     category: 'azkar',
     audioUrl: 'https://archive.org/download/02._2024031402./02.%D8%A3%D8%B0%D9%83%D8%A7%D8%B1%20%D8%A7%D9%84%D9%85%D8%B3%D8%A7%D8%A1%20%D9%84%D8%AA%D8%AD%D8%B5%D9%8A%D9%86%20%D9%86%D9%81%D8%B3%D9%83%20%D9%84%D9%84%D8%B4%D9%8A%D8%AE%20%D8%B9%D9%85%D8%B1%20%D8%B9%D8%A8%D8%AF%20%D8%A7%D9%84%D9%83%D8%A7%D9%81%D9%8A.mp3',
   },
@@ -253,37 +198,30 @@ const tracks: Track[] = [
     titleAr: 'أذكار بعد الصلاة',
     artist: 'Azkar',
     duration: '0:00',
-    imageUrl: 'https://d64gsuwffb70l.cloudfront.net/6976df9d18e95358de237c4f_1769398207838_aa4c12b6.jpeg',
     category: 'azkar',
   },
 ];
 
 export default function MediaScreen() {
-  const { t, language } = useApp();
-  const [activeCategory, setActiveCategory] = useState('all');
+  const { t, language, colors, theme } = useApp();
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const playerRef = useRef<TrackPlayer | null>(null);
 
-  // Category filter labels come from the app i18n dictionary (EN/AR).
+  // The library is shown as one section per category, in this fixed
+  // order. Section labels come from the app i18n dictionary (EN/AR).
   const categories = [
-    { id: 'all', label: t('media_cat_all'), icon: 'musical-notes' as const },
-    { id: 'running', label: t('media_cat_running'), icon: 'walk' as const },
-    { id: 'workout', label: t('media_cat_workout'), icon: 'barbell' as const },
-    { id: 'relaxing', label: t('media_cat_relaxing'), icon: 'leaf' as const },
-    { id: 'quran', label: t('media_cat_quran'), icon: 'book' as const },
-    { id: 'azkar', label: t('media_cat_azkar'), icon: 'moon' as const },
+    { id: 'running', label: t('media_cat_running'), icon: 'walk' as const, gradient: ['#F97316', '#EF4444'] as [string, string] },
+    { id: 'workout', label: t('media_cat_workout'), icon: 'barbell' as const, gradient: ['#A855F7', '#6366F1'] as [string, string] },
+    { id: 'relaxing', label: t('media_cat_relaxing'), icon: 'leaf' as const, gradient: ['#10B981', '#14B8A6'] as [string, string] },
+    { id: 'quran', label: t('media_cat_quran'), icon: 'book' as const, gradient: ['#22C55E', '#84CC16'] as [string, string] },
+    { id: 'azkar', label: t('media_cat_azkar'), icon: 'moon' as const, gradient: ['#6366F1', '#A855F7'] as [string, string] },
   ];
 
   /** عنوان المقطع بلغة التطبيق الحالية عند توفر ترجمة عربية. */
   const displayTitle = (track: Track) =>
     language === 'ar' && track.titleAr ? track.titleAr : track.title;
-
-  const filteredTracks =
-    activeCategory === 'all'
-      ? tracks
-      : tracks.filter((t) => t.category === activeCategory);
 
   // إيقاف وتفريغ الصوت عند مغادرة الشاشة
   useEffect(() => {
@@ -318,7 +256,7 @@ export default function MediaScreen() {
         }
       } catch (e) {
         console.log('Error toggling playback:', e);
-        setPlaybackError('Could not control playback. Please try again.');
+        setPlaybackError(t('media_play_error'));
       }
       return;
     }
@@ -329,19 +267,19 @@ export default function MediaScreen() {
 
     // لا يوجد مصدر صوتي لهذا المقطع في البيانات الحالية → حالة خطأ صريحة
     if (!track.audioUrl) {
-      setPlaybackError(`Audio for "${displayTitle(track)}" is not available yet.`);
+      setPlaybackError(t('media_audio_unavailable'));
       return;
     }
 
     try {
       const sessionReady = await configureAudioSession();
       if (!sessionReady) {
-        setPlaybackError('Could not play this track. Check your connection and try again.');
+        setPlaybackError(t('media_play_error'));
         return;
       }
       const player = createTrackPlayer(track.audioUrl, (status) => {
         if (status.error) {
-          setPlaybackError('Could not play this track. Check your connection and try again.');
+          setPlaybackError(t('media_play_error'));
           setIsPlaying(false);
           return;
         }
@@ -351,7 +289,7 @@ export default function MediaScreen() {
         }
       });
       if (!player) {
-        setPlaybackError('Could not play this track. Check your connection and try again.');
+        setPlaybackError(t('media_play_error'));
         setIsPlaying(false);
         return;
       }
@@ -362,47 +300,62 @@ export default function MediaScreen() {
       trackEvent('media_played', { category: track.category });
     } catch (e) {
       console.log('Error playing track:', e);
-      setPlaybackError('Could not play this track. Check your connection and try again.');
+      setPlaybackError(t('media_play_error'));
       setIsPlaying(false);
     }
   };
 
-  const handlePlayPlaylist = (playlist: Playlist) => {
-    const firstTrack = tracks.find((t) => t.category === playlist.category);
-    if (firstTrack) {
-      setActiveCategory(playlist.category);
-      handlePlayTrack(firstTrack);
-    }
-  };
-
-  const renderPlaylist = ({ item }: { item: Playlist }) => (
-    <TouchableOpacity style={styles.playlistCard} onPress={() => handlePlayPlaylist(item)}>
-      <LinearGradient colors={item.colors} style={styles.playlistGradient}>
-        <Image source={{ uri: item.imageUrl }} style={styles.playlistImage} />
-        <View style={styles.playlistInfo}>
-          <Text style={styles.playlistTitle}>{item.title}</Text>
-          <Text style={styles.playlistTracks}>{item.trackCount} tracks</Text>
-        </View>
-        <TouchableOpacity style={styles.playlistPlayButton} onPress={() => handlePlayPlaylist(item)}>
-          <Ionicons name="play" size={20} color="#FFFFFF" />
-        </TouchableOpacity>
-      </LinearGradient>
+  const renderTrack = (track: Track) => (
+    <TouchableOpacity
+      key={track.id}
+      style={[
+        styles.trackCard,
+        { backgroundColor: colors.card, borderColor: colors.border },
+        currentTrack?.id === track.id && [
+          styles.trackCardActive,
+          { borderColor: colors.icon },
+        ],
+      ]}
+      onPress={() => handlePlayTrack(track)}
+    >
+      <Image source={categoryImages[track.category]} style={styles.trackImage} />
+      <View style={styles.trackInfo}>
+        <Text style={[styles.trackTitle, { color: colors.text }]}>
+          {displayTitle(track)}
+        </Text>
+        <Text style={[styles.trackArtist, { color: colors.subText }]}>
+          {track.artist}
+        </Text>
+      </View>
+      <Text style={[styles.trackDuration, { color: colors.subText }]}>
+        {track.duration}
+      </Text>
+      <TouchableOpacity
+        style={[styles.trackPlayButton, { backgroundColor: colors.border }]}
+        onPress={() => handlePlayTrack(track)}
+      >
+        <Ionicons
+          name={currentTrack?.id === track.id && isPlaying ? 'pause' : 'play'}
+          size={20}
+          color={colors.icon}
+        />
+      </TouchableOpacity>
     </TouchableOpacity>
   );
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" />
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
 
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color="#4A5568" />
+          <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Media Library</Text>
-        <TouchableOpacity style={styles.searchButton}>
-          <Ionicons name="search" size={24} color="#4A5568" />
-        </TouchableOpacity>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>
+          {t('media_title')}
+        </Text>
+        <View style={styles.headerSpacer} />
       </View>
 
       <ScrollView
@@ -410,77 +363,26 @@ export default function MediaScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Playlists */}
-        <Text style={styles.sectionTitle}>Your Playlists</Text>
-        <FlatList
-          horizontal
-          data={playlists}
-          renderItem={renderPlaylist}
-          keyExtractor={(item) => item.id}
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.playlistsContainer}
-        />
-
-        {/* Category Filter */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoriesContainer}
-        >
-          {categories.map((cat) => (
-            <TouchableOpacity
-              key={cat.id}
-              style={[
-                styles.categoryTab,
-                activeCategory === cat.id && styles.categoryTabActive,
-              ]}
-              onPress={() => setActiveCategory(cat.id)}
-            >
-              <Ionicons
-                name={cat.icon}
-                size={18}
-                color={activeCategory === cat.id ? '#FFFFFF' : '#888'}
-              />
-              <Text
-                style={[
-                  styles.categoryLabel,
-                  activeCategory === cat.id && styles.categoryLabelActive,
-                ]}
+        {/* Tracks grouped by category — one section per category */}
+        {categories.map((cat) => (
+          <View key={cat.id}>
+            <View style={styles.categoryHeader}>
+              <LinearGradient
+                colors={cat.gradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.categoryHeaderIcon}
               >
+                <Ionicons name={cat.icon} size={18} color="#FFFFFF" />
+              </LinearGradient>
+              <Text style={[styles.categoryHeaderLabel, { color: colors.text }]}>
                 {cat.label}
               </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        {/* Tracks */}
-        <Text style={styles.sectionTitle}>Tracks</Text>
-        {filteredTracks.map((track) => (
-          <TouchableOpacity
-            key={track.id}
-            style={[
-              styles.trackCard,
-              currentTrack?.id === track.id && styles.trackCardActive,
-            ]}
-            onPress={() => handlePlayTrack(track)}
-          >
-            <Image source={{ uri: track.imageUrl }} style={styles.trackImage} />
-            <View style={styles.trackInfo}>
-              <Text style={styles.trackTitle}>{displayTitle(track)}</Text>
-              <Text style={styles.trackArtist}>{track.artist}</Text>
             </View>
-            <Text style={styles.trackDuration}>{track.duration}</Text>
-            <TouchableOpacity
-              style={styles.trackPlayButton}
-              onPress={() => handlePlayTrack(track)}
-            >
-              <Ionicons
-                name={currentTrack?.id === track.id && isPlaying ? 'pause' : 'play'}
-                size={20}
-                color="#4A90E2"
-              />
-            </TouchableOpacity>
-          </TouchableOpacity>
+            {tracks
+              .filter((track) => track.category === cat.id)
+              .map((track) => renderTrack(track))}
+          </View>
         ))}
 
         <View style={styles.bottomSpacing} />
@@ -500,8 +402,14 @@ export default function MediaScreen() {
       {/* Now Playing Bar */}
       {currentTrack && (
         <View style={styles.nowPlayingBar}>
-          <Image source={{ uri: currentTrack.imageUrl }} style={styles.nowPlayingImage} />
+          <Image
+            source={categoryImages[currentTrack.category]}
+            style={styles.nowPlayingImage}
+          />
           <View style={styles.nowPlayingInfo}>
+            <Text style={styles.nowPlayingLabel} numberOfLines={1}>
+              {t('media_now_playing')}
+            </Text>
             <Text style={styles.nowPlayingTitle} numberOfLines={1}>
               {displayTitle(currentTrack)}
             </Text>
@@ -545,8 +453,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1A1A1A',
   },
-  searchButton: {
-    padding: 8,
+  headerSpacer: {
+    width: 40,
   },
   scrollView: {
     flex: 1,
@@ -554,87 +462,32 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: 100,
   },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#1A1A1A',
+  categoryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginHorizontal: 20,
-    marginTop: 20,
+    marginTop: 24,
     marginBottom: 12,
+    gap: 10,
   },
-  playlistsContainer: {
-    paddingHorizontal: 20,
-    gap: 12,
-  },
-  playlistCard: {
-    width: 180,
-    borderRadius: 16,
-    overflow: 'hidden',
-    marginRight: 12,
-  },
-  playlistGradient: {
-    padding: 12,
-  },
-  playlistImage: {
-    width: '100%',
-    height: 100,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  playlistInfo: {
-    marginBottom: 8,
-  },
-  playlistTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  playlistTracks: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.8)',
-    marginTop: 2,
-  },
-  playlistPlayButton: {
-    position: 'absolute',
-    right: 12,
-    bottom: 12,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+  categoryHeaderIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  categoriesContainer: {
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    gap: 8,
-  },
-  categoryTab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-    backgroundColor: '#F0F0F0',
-    marginRight: 8,
-    gap: 6,
-  },
-  categoryTabActive: {
-    backgroundColor: '#4A90E2',
-  },
-  categoryLabel: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#888888',
-  },
-  categoryLabelActive: {
-    color: '#FFFFFF',
+  categoryHeaderLabel: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#1A1A1A',
   },
   trackCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'transparent',
     marginHorizontal: 20,
     marginBottom: 12,
     padding: 12,
@@ -721,6 +574,14 @@ const styles = StyleSheet.create({
   nowPlayingInfo: {
     flex: 1,
     marginLeft: 12,
+  },
+  nowPlayingLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    color: 'rgba(255,255,255,0.6)',
+    marginBottom: 2,
   },
   nowPlayingTitle: {
     fontSize: 14,

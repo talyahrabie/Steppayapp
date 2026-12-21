@@ -1,13 +1,17 @@
 import React from 'react';
 import {
   View, Text, StyleSheet, ScrollView, SafeAreaView, StatusBar,
-  TouchableOpacity, Switch, Alert
+  TouchableOpacity, Switch, Alert, Share, Linking
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as StoreReview from 'expo-store-review';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../../lib/supabase';
+import { SUPPORT_EMAIL, SHARE_MESSAGE } from '../../lib/config';
+import { fireImmediateNotification } from '../../lib/notifications';
 
 interface SettingItem {
   id: string;
@@ -25,7 +29,7 @@ export default function SettingsScreen() {
   const {
     theme, language, stepTracking, autoSync, healthSync, pushNotifications, dhikrReminders, soundEnabled,
     toggleTheme, toggleStepTracking, toggleAutoSync, toggleHealthSync, togglePushNotifications,
-    toggleDhikrReminders, toggleSoundEnabled, changeLanguage, t, colors
+    toggleDhikrReminders, toggleSoundEnabled, changeLanguage, t, colors, units, setUnits
   } = useApp();
   const isDark = theme === 'dark';
 
@@ -67,6 +71,38 @@ export default function SettingsScreen() {
       { text: "العربية", onPress: () => changeLanguage('ar') },
       { text: t('cancel'), style: 'cancel' }
     ]);
+  };
+
+  const handleUnitsChange = () => {
+    Alert.alert(t('units'), "Choose / اختر", [
+      { text: t('units_km'), onPress: () => setUnits('km') },
+      { text: t('units_miles'), onPress: () => setUnits('miles') },
+      { text: t('cancel'), style: 'cancel' }
+    ]);
+  };
+
+  const handleRateApp = async () => {
+    try {
+      if (await StoreReview.hasAction()) {
+        await StoreReview.requestReview();
+      } else {
+        Alert.alert(t('rate'), t('rate_unavailable'));
+      }
+    } catch {
+      Alert.alert(t('rate'), t('rate_unavailable'));
+    }
+  };
+
+  const handleShareApp = () => {
+    Share.share({ message: SHARE_MESSAGE });
+  };
+
+  const handleSupport = () => {
+    Linking.openURL('mailto:' + SUPPORT_EMAIL);
+  };
+
+  const handleTestNotification = () => {
+    fireImmediateNotification({ title: t('test_notif_title'), body: t('test_notif_body') });
   };
 
   // 1. عام (مترجم)
@@ -134,6 +170,14 @@ export default function SettingsScreen() {
       onPress: toggleSoundEnabled,
       description: t('sound_desc'),
       color: '#673AB7'
+    },
+    {
+      id: 'test_notif',
+      label: t('send_test_notif'),
+      icon: 'paper-plane',
+      type: 'link',
+      onPress: handleTestNotification,
+      color: '#7C4DFF'
     }
   ];
 
@@ -163,8 +207,8 @@ export default function SettingsScreen() {
       label: t('units'),
       icon: 'speedometer',
       type: 'select',
-      description: t('units_desc'),
-      onPress: () => Alert.alert(t('units'), t('units_desc')),
+      description: units === 'km' ? t('units_desc_km') : t('units_desc_miles'),
+      onPress: handleUnitsChange,
       color: '#E91E63'
     }
   ];
@@ -174,7 +218,12 @@ export default function SettingsScreen() {
     { id: 'privacy', label: t('privacy'), icon: 'shield-checkmark', type: 'link', onPress: () => router.push('/privacy'), color: '#2196F3' },
     { id: 'terms', label: t('terms'), icon: 'document-text', type: 'link', onPress: () => router.push('/terms_of_service'), color: '#607D8B' },
     { id: 'about', label: t('about'), icon: 'information-circle', type: 'link', onPress: () => router.push('/info-page'), color: '#9C27B0' },
-    { id: 'rate', label: t('rate'), icon: 'star', type: 'link', onPress: () => Alert.alert(t('rate'), "Coming soon on Store!"), color: '#FFC107' },
+    { id: 'share', label: t('share_app'), icon: 'share-social', type: 'link', description: t('share_app_desc'), onPress: handleShareApp, color: '#FF7043' },
+    ...(SUPPORT_EMAIL.length > 0
+      ? [{ id: 'support', label: t('support'), icon: 'mail' as keyof typeof Ionicons.glyphMap, type: 'link' as const, description: t('support_desc'), onPress: handleSupport, color: '#00ACC1' }]
+      : []),
+    { id: 'disclaimer', label: t('disclaimer'), icon: 'alert-circle', type: 'link', onPress: () => router.push('/disclaimer'), color: '#FF9800' },
+    { id: 'rate', label: t('rate'), icon: 'star', type: 'link', onPress: handleRateApp, color: '#FFC107' },
   ];
 
   const renderSettingItem = (item: SettingItem) => (
@@ -185,9 +234,14 @@ export default function SettingsScreen() {
       activeOpacity={0.7}
     >
       <View style={styles.settingLeft}>
-        <View style={[styles.iconContainer, { backgroundColor: item.color + '20' }]}> 
-          <Ionicons name={item.icon} size={22} color={item.color || colors.icon} />
-        </View>
+        <LinearGradient
+          colors={[item.color || colors.icon, item.color || colors.icon]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.iconContainer}
+        >
+          <Ionicons name={item.icon} size={20} color="#FFF" />
+        </LinearGradient>
         <View style={styles.settingText}>
           <Text style={[styles.settingLabel, { color: colors.text, textAlign: language === 'ar' ? 'right' : 'left' }]}>{item.label}</Text>
           {item.description && (

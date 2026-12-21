@@ -15,6 +15,8 @@ import WeeklyChart from './components/WeeklyChart';
 import { supabase } from '../lib/supabase';
 import { getMergedHistoryRange, DayRecord } from '../lib/stepHistory';
 import { DAILY_STEP_GOAL } from '../lib/config';
+import { useApp } from './context/AppContext';
+import { formatDistanceKm, unitLabel } from '../lib/units';
 
 type Period = 'week' | 'month' | 'year';
 
@@ -37,13 +39,18 @@ const parseKey = (key: string): Date => {
   return new Date(y, (m ?? 1) - 1, d ?? 1);
 };
 
-const dayTitle = (record: DayRecord, indexFromEnd: number): string => {
-  if (indexFromEnd === 0) return 'Today';
-  if (indexFromEnd === 1) return 'Yesterday';
+const dayTitle = (
+  record: DayRecord,
+  indexFromEnd: number,
+  t: (key: string) => string
+): string => {
+  if (indexFromEnd === 0) return t('history_today');
+  if (indexFromEnd === 1) return t('history_yesterday');
   return parseKey(record.date).toLocaleDateString('en-US', { weekday: 'long' });
 };
 
 export default function HistoryScreen() {
+  const { colors, t, theme, units } = useApp();
   const [selectedPeriod, setSelectedPeriod] = useState<Period>('week');
   const [records, setRecords] = useState<DayRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -101,7 +108,7 @@ export default function HistoryScreen() {
           return {
             key: monthKey,
             title: date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
-            subtitle: `${days.filter((d) => d.steps > 0).length} active days`,
+            subtitle: `${days.filter((d) => d.steps > 0).length} ${t('history_active_days')}`,
             steps,
             distanceKm: days.reduce((s, d) => s + d.distanceKm, 0),
             calories: days.reduce((s, d) => s + d.calories, 0),
@@ -112,7 +119,7 @@ export default function HistoryScreen() {
     }
     return [...records].reverse().map((r, i) => ({
       key: r.date,
-      title: dayTitle(r, i),
+      title: dayTitle(r, i, t),
       subtitle: parseKey(r.date).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
@@ -129,18 +136,16 @@ export default function HistoryScreen() {
   const hasAnyData = totalSteps > 0;
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" />
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
 
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color="#4A5568" />
+          <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Activity History</Text>
-        <View style={styles.calendarButton}>
-          <Ionicons name="calendar-outline" size={24} color="#4A5568" />
-        </View>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>{t('history_title')}</Text>
+        <View style={styles.headerSpacer} />
       </View>
 
       <ScrollView
@@ -149,23 +154,31 @@ export default function HistoryScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Period Selector */}
-        <View style={styles.periodSelector}>
-          {(['week', 'month', 'year'] as const).map((period) => (
+        <View style={[styles.periodSelector, { backgroundColor: colors.border }]}>
+          {(
+            [
+              { period: 'week', label: t('history_week') },
+              { period: 'month', label: t('history_month') },
+              { period: 'year', label: t('history_year') },
+            ] as const
+          ).map(({ period, label }) => (
             <TouchableOpacity
               key={period}
               style={[
                 styles.periodButton,
                 selectedPeriod === period && styles.periodButtonActive,
+                selectedPeriod === period && { backgroundColor: colors.card },
               ]}
               onPress={() => setSelectedPeriod(period)}
             >
               <Text
                 style={[
                   styles.periodButtonText,
+                  { color: colors.subText },
                   selectedPeriod === period && styles.periodButtonTextActive,
                 ]}
               >
-                {period.charAt(0).toUpperCase() + period.slice(1)}
+                {label}
               </Text>
             </TouchableOpacity>
           ))}
@@ -176,29 +189,29 @@ export default function HistoryScreen() {
         ) : (
           <>
             {/* Summary Stats */}
-            <View style={styles.summaryContainer}>
+            <View style={[styles.summaryContainer, { backgroundColor: colors.card }]}>
               <View style={styles.summaryRow}>
-                <View style={styles.summaryItem}>
+                <View style={[styles.summaryItem, { backgroundColor: colors.background }]}>
                   <Ionicons name="footsteps" size={20} color="#4A90E2" />
-                  <Text style={styles.summaryValue}>{totalSteps.toLocaleString()}</Text>
-                  <Text style={styles.summaryLabel}>Total Steps</Text>
+                  <Text style={[styles.summaryValue, { color: colors.text }]}>{totalSteps.toLocaleString()}</Text>
+                  <Text style={[styles.summaryLabel, { color: colors.subText }]}>{t('history_total_steps')}</Text>
                 </View>
-                <View style={styles.summaryItem}>
+                <View style={[styles.summaryItem, { backgroundColor: colors.background }]}>
                   <Ionicons name="map" size={20} color="#26A69A" />
-                  <Text style={styles.summaryValue}>{totalDistance.toFixed(1)} km</Text>
-                  <Text style={styles.summaryLabel}>Distance</Text>
+                  <Text style={[styles.summaryValue, { color: colors.text }]}>{`${formatDistanceKm(totalDistance, units)} ${unitLabel(units)}`}</Text>
+                  <Text style={[styles.summaryLabel, { color: colors.subText }]}>{t('history_distance')}</Text>
                 </View>
               </View>
               <View style={styles.summaryRow}>
-                <View style={styles.summaryItem}>
+                <View style={[styles.summaryItem, { backgroundColor: colors.background }]}>
                   <Ionicons name="flame" size={20} color="#E53935" />
-                  <Text style={styles.summaryValue}>{totalCalories.toLocaleString()}</Text>
-                  <Text style={styles.summaryLabel}>Calories</Text>
+                  <Text style={[styles.summaryValue, { color: colors.text }]}>{totalCalories.toLocaleString()}</Text>
+                  <Text style={[styles.summaryLabel, { color: colors.subText }]}>{t('history_calories')}</Text>
                 </View>
-                <View style={styles.summaryItem}>
+                <View style={[styles.summaryItem, { backgroundColor: colors.background }]}>
                   <Ionicons name="trending-up" size={20} color="#FFA726" />
-                  <Text style={styles.summaryValue}>{avgSteps.toLocaleString()}</Text>
-                  <Text style={styles.summaryLabel}>Daily Avg</Text>
+                  <Text style={[styles.summaryValue, { color: colors.text }]}>{avgSteps.toLocaleString()}</Text>
+                  <Text style={[styles.summaryLabel, { color: colors.subText }]}>{t('history_daily_avg')}</Text>
                 </View>
               </View>
             </View>
@@ -207,56 +220,53 @@ export default function HistoryScreen() {
             <WeeklyChart data={chartData} goal={DAILY_STEP_GOAL} />
 
             {/* Breakdown */}
-            <Text style={styles.sectionTitle}>
-              {selectedPeriod === 'year' ? 'Monthly Breakdown' : 'Daily Breakdown'}
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {selectedPeriod === 'year' ? t('history_monthly_breakdown') : t('history_daily_breakdown')}
             </Text>
 
             {!hasAnyData ? (
-              <View style={styles.emptyState}>
-                <Ionicons name="footsteps-outline" size={40} color="#B0BEC5" />
-                <Text style={styles.emptyTitle}>No activity recorded yet</Text>
-                <Text style={styles.emptyText}>
-                  Start walking with step tracking on and your real history will appear here.
-                </Text>
+              <View style={[styles.emptyState, { backgroundColor: colors.card }]}>
+                <Ionicons name="footsteps-outline" size={40} color={colors.subText} />
+                <Text style={[styles.emptyText, { color: colors.subText }]}>{t('history_empty')}</Text>
               </View>
             ) : (
               rows.map((row) => (
-                <View key={row.key} style={styles.dayCard}>
+                <View key={row.key} style={[styles.dayCard, { backgroundColor: colors.card }]}>
                   <View style={styles.dayHeader}>
                     <View>
-                      <Text style={styles.dayName}>{row.title}</Text>
-                      <Text style={styles.dayDate}>{row.subtitle}</Text>
+                      <Text style={[styles.dayName, { color: colors.text }]}>{row.title}</Text>
+                      <Text style={[styles.dayDate, { color: colors.subText }]}>{row.subtitle}</Text>
                     </View>
                     {row.goalReached ? (
                       <View style={styles.goalBadge}>
                         <Ionicons name="checkmark-circle" size={16} color="#4CAF50" />
-                        <Text style={styles.goalBadgeText}>Goal</Text>
+                        <Text style={styles.goalBadgeText}>{t('history_goal')}</Text>
                       </View>
                     ) : (
                       <View style={[styles.goalBadge, styles.goalBadgeMissed]}>
                         <Ionicons name="close-circle" size={16} color="#E53935" />
                         <Text style={[styles.goalBadgeText, styles.goalBadgeTextMissed]}>
-                          Missed
+                          {t('history_missed')}
                         </Text>
                       </View>
                     )}
                   </View>
                   <View style={styles.dayStats}>
                     <View style={styles.dayStat}>
-                      <Ionicons name="footsteps" size={16} color="#888" />
-                      <Text style={styles.dayStatValue}>{row.steps.toLocaleString()}</Text>
+                      <Ionicons name="footsteps" size={16} color={colors.subText} />
+                      <Text style={[styles.dayStatValue, { color: colors.subText }]}>{row.steps.toLocaleString()}</Text>
                     </View>
                     <View style={styles.dayStat}>
-                      <Ionicons name="map" size={16} color="#888" />
-                      <Text style={styles.dayStatValue}>{row.distanceKm.toFixed(2)} km</Text>
+                      <Ionicons name="map" size={16} color={colors.subText} />
+                      <Text style={[styles.dayStatValue, { color: colors.subText }]}>{`${formatDistanceKm(row.distanceKm, units)} ${unitLabel(units)}`}</Text>
                     </View>
                     <View style={styles.dayStat}>
-                      <Ionicons name="flame" size={16} color="#888" />
-                      <Text style={styles.dayStatValue}>{row.calories}</Text>
+                      <Ionicons name="flame" size={16} color={colors.subText} />
+                      <Text style={[styles.dayStatValue, { color: colors.subText }]}>{row.calories}</Text>
                     </View>
                     <View style={styles.dayStat}>
-                      <Ionicons name="star" size={16} color="#888" />
-                      <Text style={styles.dayStatValue}>+{row.points}</Text>
+                      <Ionicons name="star" size={16} color={colors.subText} />
+                      <Text style={[styles.dayStatValue, { color: colors.subText }]}>+{row.points}</Text>
                     </View>
                   </View>
                 </View>
@@ -291,8 +301,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1A1A1A',
   },
-  calendarButton: {
-    padding: 8,
+  headerSpacer: {
+    width: 40,
   },
   scrollView: {
     flex: 1,

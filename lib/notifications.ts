@@ -113,7 +113,7 @@ export async function scheduleDailyReminder(content: {
         title: content.title,
         body: content.body,
         sound: true,
-        data: { route: '/notifications' },
+        data: { route: '/(tabs)/settings' },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DAILY,
@@ -153,7 +153,7 @@ export async function fireImmediateNotification(content: {
         title: content.title,
         body: content.body,
         sound: true,
-        data: { route: '/notifications' },
+        data: { route: '/(tabs)/settings' },
       },
       trigger: null,
     });

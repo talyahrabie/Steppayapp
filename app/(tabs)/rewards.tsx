@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, SafeAreaView, StatusBar,
   TouchableOpacity, Image, Alert, Dimensions
@@ -9,8 +9,10 @@ import CategoryTabs from '../components/CategoryTabs';
 import { supabase } from '../../lib/supabase';
 import {
   createRedemptionRecord,
+  getRedemptions,
   saveRedemptionLocal,
   syncRedemption,
+  type RedemptionRecord,
 } from '../../lib/redemptions';
 import { trackEvent } from '../../lib/analytics';
 
@@ -27,7 +29,7 @@ interface RewardItem {
 }
 
 export default function RewardsScreen() {
-  const { colors, language, points, spendPoints } = useApp();
+  const { colors, language, points, spendPoints, t } = useApp();
   const isAr = language === 'ar';
 
   // الرصيد الحقيقي القابل للصرف من AppContext (نقاط مكتسبة − مستبدَلة)
@@ -35,6 +37,9 @@ export default function RewardsScreen() {
   const currentBalance = points;
 
   const [activeCategory, setActiveCategory] = useState('all');
+  const [myRedemptions, setMyRedemptions] = useState<RedemptionRecord[]>([]);
+  const loadRedemptions = async () => { setMyRedemptions(await getRedemptions()); };
+  useEffect(() => { loadRedemptions(); }, []);
 
   // In-flight lock: while one redemption is being confirmed/processed,
   // no second one can start — a double-tap can never double-charge.
@@ -153,6 +158,7 @@ export default function RewardsScreen() {
                 points_spent: item.cost,
               });
               // 4) نجاح حقيقي بعد الخصم والحفظ فقط
+              await loadRedemptions();
               Alert.alert(
                 isAr ? 'مبروك!' : 'Congrats!',
                 isAr ? `تم استبدال ${item.title} بنجاح` : `You redeemed ${item.title}`
@@ -246,6 +252,27 @@ export default function RewardsScreen() {
             })}
         </View>
 
+        <View style={styles.myRewardsSection}>
+          <Text style={[styles.myRewardsTitle, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>{t('rewards_my_rewards')}</Text>
+          {myRedemptions.length === 0 ? (
+            <Text style={[styles.emptyText, { color: colors.subText, textAlign: isAr ? 'right' : 'left' }]}>{t('rewards_no_redemptions')}</Text>
+          ) : myRedemptions.map((r) => (
+            <View key={r.id} style={[styles.redemptionRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.redemptionTitle, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>{r.rewardTitle}</Text>
+                <Text style={[styles.redemptionMeta, { color: colors.subText, textAlign: isAr ? 'right' : 'left' }]}>
+                  {r.pointsSpent} {t('rewards_points_suffix')} · {new Date(r.date).toLocaleDateString()}
+                </Text>
+              </View>
+              <View style={[styles.statusChip, { borderColor: colors.border, backgroundColor: colors.background }]}>
+                <Text style={[styles.statusChipText, { color: colors.subText }]}>
+                  {r.syncStatus === 'synced' ? t('rewards_status_completed') : t('rewards_status_pending')}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+
         <View style={{ height: 80 }} />
       </ScrollView>
     </SafeAreaView>
@@ -286,4 +313,12 @@ const styles = StyleSheet.create({
   progressBarFill: { height: '100%', backgroundColor: '#F5A623' },
   progressText: { fontSize: 12, marginTop: 8, fontWeight: '600' },
   needMoreText: { fontSize: 12, color: '#FF5252', marginTop: 2, fontWeight: '500' },
+  myRewardsSection: { marginTop: 30, gap: 10 },
+  myRewardsTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 4 },
+  emptyText: { fontSize: 14 },
+  redemptionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 16, borderWidth: 1 },
+  redemptionTitle: { fontSize: 15, fontWeight: '700' },
+  redemptionMeta: { fontSize: 12, marginTop: 4, fontWeight: '500' },
+  statusChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, borderWidth: 1 },
+  statusChipText: { fontSize: 11, fontWeight: '700' },
 });

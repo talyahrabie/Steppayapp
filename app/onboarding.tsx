@@ -8,6 +8,7 @@ import {
   FlatList,
   Animated,
   Image,
+  type ImageSourcePropType,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,49 +16,53 @@ import { router } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 import { ONBOARDING_SEEN_KEY } from '../lib/config';
+import { useApp } from './context/AppContext';
 
 const { width, height } = Dimensions.get('window');
 
 interface OnboardingSlide {
   id: string;
-  title: string;
-  description: string;
-  icon: keyof typeof Ionicons.glyphMap;
+  /** i18n keys (ob1_title/ob1_desc … ob4_title/ob4_desc, EN+AR). */
+  titleKey: string;
+  descKey: string;
+  image: ImageSourcePropType;
+  /** Accent gradient kept for the Next/Get Started button. */
   colors: [string, string];
 }
 
 const slides: OnboardingSlide[] = [
   {
     id: '1',
-    title: 'Track Your Steps',
-    description: 'Monitor your daily activity with our accurate step counter. Set goals and watch your progress grow.',
-    icon: 'footsteps',
+    titleKey: 'ob1_title',
+    descKey: 'ob1_desc',
+    image: require('../assets/img/onboarding/ob-steps.jpg'),
     colors: ['#4A90E2', '#357ABD'],
   },
   {
     id: '2',
-    title: 'Earn Rewards',
-    description: 'Convert your steps into points and redeem them for exclusive offers from top brands.',
-    icon: 'gift',
+    titleKey: 'ob2_title',
+    descKey: 'ob2_desc',
+    image: require('../assets/img/onboarding/ob-rewards.jpg'),
     colors: ['#4CAF50', '#388E3C'],
   },
   {
     id: '3',
-    title: 'Stay Motivated',
-    description: 'Listen to music, podcasts, and Quran while you walk. Stay inspired on your fitness journey.',
-    icon: 'headset',
+    titleKey: 'ob3_title',
+    descKey: 'ob3_desc',
+    image: require('../assets/img/onboarding/ob-listen.jpg'),
     colors: ['#9B59B6', '#8E44AD'],
   },
   {
     id: '4',
-    title: 'Islamic Reminders',
-    description: 'Receive Dhikr notifications throughout the day. Combine physical and spiritual wellness.',
-    icon: 'book',
+    titleKey: 'ob4_title',
+    descKey: 'ob4_desc',
+    image: require('../assets/img/onboarding/ob-azkar.jpg'),
     colors: ['#26A69A', '#00897B'],
   },
 ];
 
 export default function OnboardingScreen() {
+  const { t, colors } = useApp();
   const [currentIndex, setCurrentIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
   const scrollX = useRef(new Animated.Value(0)).current;
@@ -84,14 +89,11 @@ export default function OnboardingScreen() {
 
   const renderSlide = ({ item, index }: { item: OnboardingSlide; index: number }) => (
     <View style={styles.slide}>
-      <LinearGradient
-        colors={item.colors}
-        style={styles.iconContainer}
-      >
-        <Ionicons name={item.icon} size={80} color="#FFFFFF" />
-      </LinearGradient>
-      <Text style={styles.title}>{item.title}</Text>
-      <Text style={styles.description}>{item.description}</Text>
+      <Image source={item.image} style={styles.slideImage} resizeMode="cover" />
+      <Text style={[styles.title, { color: colors.text }]}>{t(item.titleKey)}</Text>
+      <Text style={[styles.description, { color: colors.subText }]}>
+        {t(item.descKey)}
+      </Text>
     </View>
   );
 
@@ -113,7 +115,10 @@ export default function OnboardingScreen() {
         return (
           <Animated.View
             key={index}
-            style={[styles.dot, { width: dotWidth, opacity }]}
+            style={[
+              styles.dot,
+              { width: dotWidth, opacity, backgroundColor: colors.icon },
+            ]}
           />
         );
       })}
@@ -121,10 +126,10 @@ export default function OnboardingScreen() {
   );
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Skip Button */}
       <TouchableOpacity style={styles.skipButton} onPress={handleSkip}>
-        <Text style={styles.skipText}>Skip</Text>
+        <Text style={[styles.skipText, { color: colors.subText }]}>{t('ob_skip')}</Text>
       </TouchableOpacity>
 
       {/* Slides */}
@@ -156,7 +161,7 @@ export default function OnboardingScreen() {
           style={styles.nextGradient}
         >
           <Text style={styles.nextText}>
-            {currentIndex === slides.length - 1 ? 'Get Started' : 'Next'}
+            {currentIndex === slides.length - 1 ? t('ob_start') : t('ob_next')}
           </Text>
           <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
         </LinearGradient>
@@ -189,18 +194,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 40,
     paddingTop: 100,
   },
-  iconContainer: {
-    width: 160,
-    height: 160,
-    borderRadius: 80,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 40,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.2,
-    shadowRadius: 16,
-    elevation: 10,
+  slideImage: {
+    width: width - 80,
+    aspectRatio: 0.85,
+    borderRadius: 24,
+    marginBottom: 36,
+    backgroundColor: '#E0E0E0',
   },
   title: {
     fontSize: 28,

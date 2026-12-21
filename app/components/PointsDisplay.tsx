@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useApp } from '../context/AppContext';
 
 interface PointsDisplayProps {
   points: number;
@@ -15,6 +16,7 @@ const PointsDisplay: React.FC<PointsDisplayProps> = ({
   size = 'medium',
   showIcon = true,
 }) => {
+  const { t } = useApp();
   const sizes = {
     small: { points: 16, label: 11, icon: 16 },
     medium: { points: 22, label: 13, icon: 20 },
@@ -32,7 +34,7 @@ const PointsDisplay: React.FC<PointsDisplayProps> = ({
       )}
       <View style={styles.textContainer}>
         <Text style={[styles.points, { fontSize: currentSize.points }]}>
-          +{points.toLocaleString()} Points
+          +{points.toLocaleString()} {t('points_label')}
         </Text>
         <Text style={[styles.label, { fontSize: currentSize.label }]}>{label}</Text>
       </View>

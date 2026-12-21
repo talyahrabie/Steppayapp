@@ -14,6 +14,7 @@ import ExerciseCard from '../components/ExerciseCard';
 import MiniPlayer from '../components/MiniPlayer';
 // قمنا بإلغاء استيراد supabase مؤقتاً للتأكد من ظهور البيانات الجديدة
 import { useApp } from '../context/AppContext';
+import { formatStepsDistance, unitLabel } from '../../lib/units';
 
 interface Exercise {
   id: string;
@@ -27,7 +28,7 @@ interface Exercise {
 }
 
 export default function ActivityScreen() {
-  const { colors, language } = useApp();
+  const { colors, language, t, units, steps } = useApp();
   const isAr = language === 'ar';
   
   const [activeCategory, setActiveCategory] = useState('exercises');
@@ -39,11 +40,14 @@ export default function ActivityScreen() {
   const [isBuffering, setIsBuffering] = useState(false);
   const [activeMedia, setActiveMedia] = useState('quran');
 
+  // Real library tracks copied verbatim from app/media.tsx (verified URLs):
+  // Motivation = first Running track, Energy = first Workout track,
+  // Calm Walk = first Relaxing track, Quran = Al-Fatiha track.
   const streamUrls: any = {
-    motivation: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3', 
-    energy: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3',     
-    calm: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3',       
-    quran: 'https://server7.mp3quran.net/shur/001.mp3',
+    motivation: 'https://upload.wikimedia.org/wikipedia/commons/0/08/New_Start%21_-_PIKASONIC-422729382.mp3',
+    energy: 'https://upload.wikimedia.org/wikipedia/commons/1/17/Miss_You_-_PIKASONIC-440600472.mp3',
+    calm: 'https://upload.wikimedia.org/wikipedia/commons/6/65/Waidachswald_Oberschefflenz_Abend_20250616_2005.ogg',
+    quran: 'https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/1.mp3',
   };
 
   // --- البيانات الجديدة (تمارين وأذكار) ---
@@ -137,10 +141,10 @@ export default function ActivityScreen() {
   ];
 
   const mediaSections = [
-    { id: 'motivation', label: isAr ? 'تحفيز' : 'Motivation', icon: 'flash' as const, title: isAr ? 'بودكاست تحفيزي' : 'Motivation Podcast' },
-    { id: 'energy', label: isAr ? 'طاقة' : 'Energy', icon: 'speedometer' as const, title: isAr ? 'موسيقى حماسية' : 'Energy Boost' },
-    { id: 'calm', label: isAr ? 'هادئ' : 'Calm Walk', icon: 'sunny' as const, title: isAr ? 'مشي هادئ' : 'Calm Walk Melodies' },
-    { id: 'quran', label: isAr ? 'قرآن' : 'Quran', icon: 'book' as const, title: isAr ? 'القرآن الكريم' : 'Holy Quran' },
+    { id: 'motivation', label: t('act_motivation'), icon: 'flash' as const, title: isAr ? 'بودكاست تحفيزي' : 'Motivation Podcast' },
+    { id: 'energy', label: t('act_energy'), icon: 'speedometer' as const, title: isAr ? 'موسيقى حماسية' : 'Energy Boost' },
+    { id: 'calm', label: t('act_calm_walk'), icon: 'sunny' as const, title: isAr ? 'مشي هادئ' : 'Calm Walk Melodies' },
+    { id: 'quran', label: t('act_quran'), icon: 'book' as const, title: isAr ? 'القرآن الكريم' : 'Holy Quran' },
   ];
 
   // --- هنا التغيير: إجبار التطبيق على استخدام البيانات الثابتة فقط ---
@@ -220,7 +224,7 @@ export default function ActivityScreen() {
         <CategoryTabs categories={categories} activeCategory={activeCategory} onCategoryChange={setActiveCategory} />
         
         <View style={styles.listSection}>
-            {loading ? <ActivityIndicator size="small" color="#4A90E2" /> : 
+            {loading ? <ActivityIndicator size="small" color={colors.icon} /> : 
               exercises.filter(ex => ex.category.toLowerCase() === activeCategory).map(ex => (
                 <ExerciseCard
                   key={ex.id}
@@ -242,8 +246,8 @@ export default function ActivityScreen() {
 
         <View style={styles.mediaContainer}>
             <View style={[styles.mediaHeader, { alignItems: isAr ? 'flex-end' : 'flex-start' }]}>
-                <Text style={[styles.mediaMainTitle, { color: colors.text }]}>🎧 Move & Listen</Text>
-                <Text style={styles.mediaSubTitle}>{isAr ? 'عزز خطواتك بالصوت' : 'Boost your steps with sound'}</Text>
+                <Text style={[styles.mediaMainTitle, { color: colors.text }]}>🎧 {t('act_move_listen')}</Text>
+                <Text style={[styles.mediaSubTitle, { color: colors.subText }]}>{isAr ? 'عزز خطواتك بالصوت' : 'Boost your steps with sound'} · {formatStepsDistance(steps, units)} {unitLabel(units)}</Text>
             </View>
 
             <MiniPlayer
@@ -263,15 +267,15 @@ export default function ActivityScreen() {
                             style={[
                                 styles.mediaTab,
                                 { backgroundColor: colors.card },
-                                activeMedia === cat.id && { borderColor: '#4A90E2', borderWidth: 2 }
+                                activeMedia === cat.id && { borderColor: colors.icon, borderWidth: 2 }
                             ]}
                             onPress={() => {
                                 setIsPlaying(true);
                                 setActiveMedia(cat.id);
                             }}
                         >
-                            <Ionicons name={cat.icon} size={18} color={activeMedia === cat.id ? '#4A90E2' : '#888'} />
-                            <Text style={[styles.mediaTabLabel, { color: activeMedia === cat.id ? '#4A90E2' : '#888' }]}>
+                            <Ionicons name={cat.icon} size={18} color={activeMedia === cat.id ? colors.icon : colors.subText} />
+                            <Text style={[styles.mediaTabLabel, { color: activeMedia === cat.id ? colors.icon : colors.subText }]}>
                                 {cat.label}
                             </Text>
                         </TouchableOpacity>
@@ -297,7 +301,7 @@ const styles = StyleSheet.create({
   mediaContainer: { marginTop: 25, paddingBottom: 20 },
   mediaHeader: { marginBottom: 15 },
   mediaMainTitle: { fontSize: 20, fontWeight: 'bold' },
-  mediaSubTitle: { fontSize: 13, color: '#888', marginTop: 2 },
+  mediaSubTitle: { fontSize: 13, marginTop: 2 },
   mediaTabsScroll: { marginTop: 15 },
   mediaTabs: { gap: 10 },
   mediaTab: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 25, gap: 8, elevation: 2 },

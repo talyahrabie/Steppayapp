@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "scheme": "steppay",
     "icon": "./assets/img/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "assetBundlePatterns": [
       "**/*"
     ],

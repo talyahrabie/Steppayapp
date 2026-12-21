@@ -25,6 +25,7 @@ import {
   validateStepCredit,
 } from '../../lib/antiCheat';
 import { requestHealthPermission } from '../../lib/healthSync';
+import type { DistanceUnit } from '../../lib/units';
 import {
   LedgerEntry,
   appendEarnEntry,
@@ -50,6 +51,9 @@ type AppContextType = {
   pushNotifications: boolean;
   dhikrReminders: boolean;
   soundEnabled: boolean;
+  /** Distance display unit (Settings → Units, a real persisted preference). */
+  units: DistanceUnit;
+  setUnits: (unit: DistanceUnit) => void;
   /** Lifetime steps counted by the app. */
   steps: number;
   /** Spendable points balance (earned − redeemed). */
@@ -147,7 +151,121 @@ const translations: any = {
     notif_reminder_title: "Don't break your streak! 🔥",
     notif_reminder_body: "Take an evening walk and reach today's 10,000-step goal.",
     notif_goal_title: "Goal reached! 🎉",
-    notif_goal_body: "You hit today's 10,000-step goal. Great work — keep it up!"
+    notif_goal_body: "You hit today's 10,000-step goal. Great work — keep it up!",
+    // ── Redesign batch 2026-11-29 ──
+    save_changes: "Save Changes",
+    points_label: "Points",
+    login_unavailable: "Not available yet",
+    home_rewards_desc: "Redeem your points now.",
+    home_media_desc: "Listen while you walk.",
+    home_dhikr_desc: "A moment of remembrance.",
+    history_monthly_breakdown: "Monthly Breakdown",
+    history_daily_breakdown: "Daily Breakdown",
+    history_active_days: "active days",
+    home_live_tracking: "Live Tracking",
+    home_paused: "Tracking Paused",
+    home_no_sensor: "Sensor Unavailable",
+    home_points_earned: "Points Earned",
+    home_health_metrics: "Health Metrics",
+    home_rewards_store: "Rewards Store",
+    home_media_library: "Media Library",
+    home_daily_dhikr: "Daily Dhikr",
+    home_calories: "Calories",
+    home_distance: "Distance",
+    home_weekly_goal: "Weekly Goal",
+    home_of_7_goal_days: "of 7 goal days",
+    history_title: "Activity History",
+    history_week: "Week",
+    history_month: "Month",
+    history_year: "Year",
+    history_total_steps: "Total Steps",
+    history_distance: "Distance",
+    history_calories: "Calories",
+    history_daily_avg: "Daily Average",
+    history_empty: "No activity recorded yet. Start walking!",
+    history_goal: "Goal",
+    history_missed: "Missed",
+    history_today: "Today",
+    history_yesterday: "Yesterday",
+    media_title: "Media Library",
+    media_audio_unavailable: "Audio not available yet",
+    media_now_playing: "Now Playing",
+    media_play_error: "Could not play this track",
+    activity_title: "Activity",
+    act_move_listen: "Move & Listen",
+    act_motivation: "Motivation",
+    act_energy: "Energy",
+    act_calm_walk: "Calm Walk",
+    act_quran: "Quran",
+    rewards_my_rewards: "My Rewards",
+    rewards_no_redemptions: "You haven't redeemed any rewards yet.",
+    rewards_status_pending: "Syncing…",
+    rewards_status_completed: "Completed",
+    rewards_points_suffix: "points",
+    pd_title: "Personal Details",
+    pd_name: "Full Name",
+    pd_email: "Email",
+    pd_phone: "Phone Number",
+    pd_age: "Age",
+    pd_login_email_hint: "Login email — cannot be changed here",
+    pd_saved: "Saved successfully",
+    pd_err_name: "Please enter your name",
+    pd_err_age: "Enter a valid age (5–120)",
+    pd_err_phone: "Enter a valid phone number",
+    support: "Technical Support",
+    support_desc: "Email us for help",
+    share_app: "Share the App",
+    share_app_desc: "Invite friends to walk and earn",
+    disclaimer: "Disclaimer",
+    rate_unavailable: "Rating isn't available yet — the app isn't on the store yet.",
+    send_test_notif: "Send Test Notification",
+    test_notif_title: "StePPay test",
+    test_notif_body: "Notifications are working.",
+    units_km: "Kilometers (km)",
+    units_miles: "Miles (mi)",
+    units_desc_km: "Distances shown in kilometers",
+    units_desc_miles: "Distances shown in miles",
+    disclaimer_title: "Disclaimer",
+    disclaimer_body: "StePPay is a fitness-motivation app that counts your steps using your device's motion sensor and converts them into points, levels and achievements that can be exchanged for rewards offered in the app. StePPay is not a medical device and does not provide medical advice; step, distance and calorie figures are estimates.",
+    badge_first_5km: "First 5 km",
+    badge_50km: "50 km Explorer",
+    badge_100_points: "First 100 Points",
+    badge_streak_3: "3-Day Streak",
+    badge_basis_lifetime: "Lifetime total",
+    badge_unit_steps: "steps",
+    badge_unit_km: "km",
+    badge_unit_points: "points",
+    badge_unit_days: "days",
+    achievements_title: "Achievements",
+    login_continue_email: "Continue with Email",
+    login_consent: "I agree to the Terms of Service and Privacy Policy",
+    login_consent_required: "Please accept the Terms and Privacy Policy to create your account.",
+    login_welcome: "Welcome Back",
+    login_create_account: "Create Account",
+    login_signin: "Sign In",
+    login_signup: "Sign Up",
+    login_email: "Email",
+    login_password: "Password",
+    login_name: "Full Name",
+    login_forgot: "Forgot Password?",
+    login_no_account: "Don't have an account?",
+    login_have_account: "Already have an account?",
+    login_or: "or",
+    splash_tagline: "Walk... Earn... and enjoy your health",
+    splash_get_started: "Get Started",
+    splash_agree_prefix: "By continuing, you agree to our",
+    splash_and: "and",
+    ob_skip: "Skip",
+    ob_next: "Next",
+    ob_start: "Get Started",
+    ob1_title: "Track Your Steps",
+    ob1_desc: "Monitor your daily activity with our accurate step counter. Set goals and watch your progress grow.",
+    ob2_title: "Earn Rewards",
+    ob2_desc: "Convert your steps into points and redeem them for exclusive offers from top brands.",
+    ob3_title: "Stay Motivated",
+    ob3_desc: "Listen to music, podcasts, and Quran while you walk. Stay inspired on your fitness journey.",
+    ob4_title: "Islamic Reminders",
+    ob4_desc: "Receive Dhikr notifications throughout the day. Combine physical and spiritual wellness."
   },
   ar: {
     nav_home: "الرئيسية",
@@ -203,7 +321,121 @@ const translations: any = {
     notif_reminder_title: "حافظ على سلسلتك! 🔥",
     notif_reminder_body: "اخرج لمشية مسائية وحقّق هدف اليوم: 10,000 خطوة.",
     notif_goal_title: "حققت الهدف! 🎉",
-    notif_goal_body: "وصلت لهدف اليوم: 10,000 خطوة. عمل رائع — واصل!"
+    notif_goal_body: "وصلت لهدف اليوم: 10,000 خطوة. عمل رائع — واصل!",
+    // ── Redesign batch 2026-11-29 ──
+    save_changes: "حفظ التعديلات",
+    points_label: "النقاط",
+    login_unavailable: "غير متاح حاليًا",
+    home_rewards_desc: "استبدل نقاطك دلوقتي.",
+    home_media_desc: "استمع وأنت تمشي.",
+    home_dhikr_desc: "لحظة ذكر وطمأنينة.",
+    history_monthly_breakdown: "التفاصيل الشهرية",
+    history_daily_breakdown: "التفاصيل اليومية",
+    history_active_days: "أيام نشطة",
+    home_live_tracking: "التتبع المباشر",
+    home_paused: "التتبع متوقف",
+    home_no_sensor: "الحساس غير متاح",
+    home_points_earned: "النقاط المكتسبة",
+    home_health_metrics: "مؤشرات الصحة",
+    home_rewards_store: "متجر المكافآت",
+    home_media_library: "مكتبة الوسائط",
+    home_daily_dhikr: "أذكار اليوم",
+    home_calories: "سعرات",
+    home_distance: "المسافة",
+    home_weekly_goal: "هدف الأسبوع",
+    home_of_7_goal_days: "من ٧ أيام الهدف",
+    history_title: "سجل النشاط",
+    history_week: "أسبوع",
+    history_month: "شهر",
+    history_year: "سنة",
+    history_total_steps: "إجمالي الخطوات",
+    history_distance: "المسافة",
+    history_calories: "السعرات",
+    history_daily_avg: "المتوسط اليومي",
+    history_empty: "لا نشاط مسجلًا بعد. ابدأ المشي!",
+    history_goal: "الهدف",
+    history_missed: "لم يُحقَّق",
+    history_today: "اليوم",
+    history_yesterday: "أمس",
+    media_title: "مكتبة الوسائط",
+    media_audio_unavailable: "الصوت غير متاح بعد",
+    media_now_playing: "قيد التشغيل",
+    media_play_error: "تعذّر تشغيل هذا المقطع",
+    activity_title: "النشاط",
+    act_move_listen: "تحرّك واستمع",
+    act_motivation: "تحفيز",
+    act_energy: "طاقة",
+    act_calm_walk: "مشي هادئ",
+    act_quran: "قرآن",
+    rewards_my_rewards: "مكافآتي",
+    rewards_no_redemptions: "لم تستبدل أي مكافأة بعد.",
+    rewards_status_pending: "جارٍ المزامنة…",
+    rewards_status_completed: "مكتملة",
+    rewards_points_suffix: "نقطة",
+    pd_title: "البيانات الشخصية",
+    pd_name: "الاسم الكامل",
+    pd_email: "البريد الإلكتروني",
+    pd_phone: "رقم الهاتف",
+    pd_age: "العمر",
+    pd_login_email_hint: "بريد تسجيل الدخول — لا يمكن تغييره من هنا",
+    pd_saved: "تم الحفظ بنجاح",
+    pd_err_name: "من فضلك أدخل الاسم",
+    pd_err_age: "أدخل عمرًا صحيحًا (٥–١٢٠)",
+    pd_err_phone: "أدخل رقم هاتف صحيح",
+    support: "الدعم الفني",
+    support_desc: "راسلنا عبر البريد للمساعدة",
+    share_app: "مشاركة التطبيق",
+    share_app_desc: "ادعُ أصدقاءك للمشي والربح",
+    disclaimer: "إخلاء المسؤولية",
+    rate_unavailable: "التقييم غير متاح بعد — التطبيق لم يُنشر على المتجر بعد.",
+    send_test_notif: "إرسال تنبيه تجريبي",
+    test_notif_title: "تنبيه تجريبي من StePPay",
+    test_notif_body: "الإشعارات تعمل بنجاح.",
+    units_km: "كيلومتر (كم)",
+    units_miles: "ميل (mi)",
+    units_desc_km: "تُعرض المسافات بالكيلومتر",
+    units_desc_miles: "تُعرض المسافات بالميل",
+    disclaimer_title: "إخلاء المسؤولية",
+    disclaimer_body: "تطبيق StePPay هو تطبيق للتحفيز الرياضي يعدّ خطواتك باستخدام حسّاس الحركة في جهازك ويحوّلها إلى نقاط ومستويات وإنجازات يمكن استبدالها بالمكافآت المعروضة داخل التطبيق. التطبيق ليس جهازًا طبيًا ولا يقدّم نصائح طبية؛ وأرقام الخطوات والمسافة والسعرات تقديرية.",
+    badge_first_5km: "أول ٥ كم",
+    badge_50km: "مستكشف ٥٠ كم",
+    badge_100_points: "أول ١٠٠ نقطة",
+    badge_streak_3: "٣ أيام متتالية",
+    badge_basis_lifetime: "الإجمالي التراكمي",
+    badge_unit_steps: "خطوة",
+    badge_unit_km: "كم",
+    badge_unit_points: "نقطة",
+    badge_unit_days: "يوم",
+    achievements_title: "الإنجازات",
+    login_continue_email: "المتابعة بالبريد الإلكتروني",
+    login_consent: "أوافق على شروط الخدمة وسياسة الخصوصية",
+    login_consent_required: "من فضلك وافق على الشروط وسياسة الخصوصية لإنشاء حسابك.",
+    login_welcome: "مرحبًا بعودتك",
+    login_create_account: "إنشاء حساب",
+    login_signin: "تسجيل الدخول",
+    login_signup: "إنشاء حساب",
+    login_email: "البريد الإلكتروني",
+    login_password: "كلمة المرور",
+    login_name: "الاسم الكامل",
+    login_forgot: "نسيت كلمة المرور؟",
+    login_no_account: "ليس لديك حساب؟",
+    login_have_account: "لديك حساب بالفعل؟",
+    login_or: "أو",
+    splash_tagline: "امشِ... اربح... واستمتع بصحتك",
+    splash_get_started: "ابدأ",
+    splash_agree_prefix: "بالمتابعة، أنت توافق على",
+    splash_and: "و",
+    ob_skip: "تخطٍّ",
+    ob_next: "التالي",
+    ob_start: "ابدأ",
+    ob1_title: "تتبّع خطواتك",
+    ob1_desc: "راقب نشاطك اليومي بعدّاد خطوات دقيق. حدّد أهدافًا وشاهد تقدّمك ينمو.",
+    ob2_title: "اكسب المكافآت",
+    ob2_desc: "حوّل خطواتك إلى نقاط واستبدلها بعروض حصرية من أفضل العلامات.",
+    ob3_title: "ابقَ متحفزًا",
+    ob3_desc: "استمع إلى الموسيقى والبودكاست والقرآن أثناء المشي. ابقَ ملهمًا في رحلة لياقتك.",
+    ob4_title: "تذكيرات إسلامية",
+    ob4_desc: "تلقَّ إشعارات الأذكار طوال اليوم. اجمع بين العافية الجسدية والروحية."
   }
 };
 
@@ -216,6 +448,7 @@ const KEYS = {
   pushNotifications: 'setting_push_notifications',
   dhikrReminders: 'setting_dhikr_reminders',
   soundEnabled: 'setting_sound_enabled',
+  units: 'setting_units',
   totalSteps: 'user_total_steps',
   points: 'user_points_balance',
   xp: 'user_xp',
@@ -230,6 +463,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   const [pushNotifications, setPushNotifications] = useState(true);
   const [dhikrReminders, setDhikrReminders] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [units, setUnitsState] = useState<DistanceUnit>('km');
   const [steps, setSteps] = useState(0);
   const [points, setPoints] = useState(0);
   const [xp, setXp] = useState(0);
@@ -372,7 +606,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     try {
       const entries = await AsyncStorage.multiGet([
         KEYS.theme, KEYS.language, KEYS.stepTracking, KEYS.autoSync, KEYS.healthSync,
-        KEYS.pushNotifications, KEYS.dhikrReminders, KEYS.soundEnabled,
+        KEYS.pushNotifications, KEYS.dhikrReminders, KEYS.soundEnabled, KEYS.units,
         KEYS.totalSteps, KEYS.points, KEYS.xp,
       ]);
       const saved = Object.fromEntries(entries);
@@ -385,6 +619,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
       if (saved[KEYS.pushNotifications] !== null) setPushNotifications(saved[KEYS.pushNotifications] === 'true');
       if (saved[KEYS.dhikrReminders] !== null) setDhikrReminders(saved[KEYS.dhikrReminders] === 'true');
       if (saved[KEYS.soundEnabled] !== null) setSoundEnabled(saved[KEYS.soundEnabled] === 'true');
+      if (saved[KEYS.units] === 'miles' || saved[KEYS.units] === 'km') setUnitsState(saved[KEYS.units] as DistanceUnit);
 
       const savedSteps = parseInt(saved[KEYS.totalSteps] ?? '0', 10) || 0;
       const savedXp = parseInt(saved[KEYS.xp] ?? '0', 10) || 0;
@@ -571,6 +806,11 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   const toggleDhikrReminders = makeToggle(dhikrReminders, setDhikrReminders, KEYS.dhikrReminders);
   const toggleSoundEnabled = makeToggle(soundEnabled, setSoundEnabled, KEYS.soundEnabled);
 
+  const setUnits = async (unit: DistanceUnit) => {
+    setUnitsState(unit);
+    await AsyncStorage.setItem(KEYS.units, unit);
+  };
+
   const changeLanguage = async (lang: 'en' | 'ar') => {
     setLang(lang);
     await AsyncStorage.setItem(KEYS.language, lang);
@@ -581,6 +821,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   return (
     <AppContext.Provider value={{
       theme, language, stepTracking, autoSync, healthSync: healthSyncEnabled, pushNotifications, dhikrReminders, soundEnabled,
+      units, setUnits,
       steps, points, xp, level,
       toggleTheme, toggleStepTracking, toggleAutoSync, toggleHealthSync, togglePushNotifications,
       toggleDhikrReminders, toggleSoundEnabled, addSteps, spendPoints,

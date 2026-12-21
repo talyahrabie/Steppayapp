@@ -68,9 +68,9 @@ const SECTIONS: Section[] = [
     titleEn: '6. Your choices and rights',
     titleAr: '٦. خياراتك وحقوقك',
     bodyEn:
-      'You can edit your profile details at any time in the app, turn step tracking or auto-sync off in Settings, and sign out at any time. The "Delete Account" option in Settings erases the app data stored on your device and signs you out. To request permanent deletion of your cloud account and its synced data, contact us through the support channel shown on the app\u2019s store listing page, and we will delete your account data within a reasonable period.',
+      'You can edit your profile details at any time in the app, turn step tracking or auto-sync off in Settings, and sign out at any time. The "Delete Account" option in Settings erases the app data stored on your device and signs you out. To request permanent deletion of your cloud account and its synced data, contact us through the support options shown in the app\u2019s Settings page, and we will delete your account data within a reasonable period.',
     bodyAr:
-      'يمكنك تعديل بيانات ملفك الشخصي في أي وقت داخل التطبيق، وإيقاف تتبّع الخطوات أو المزامنة التلقائية من الإعدادات، وتسجيل الخروج في أي وقت. خيار «حذف الحساب» في الإعدادات يمسح بيانات التطبيق المخزنة على جهازك ويسجّل خروجك. ولطلب حذف حسابك السحابي وبياناته المتزامنة نهائيًا، تواصل معنا عبر قناة الدعم الموضحة في صفحة التطبيق على المتجر، وسنحذف بيانات حسابك خلال فترة معقولة.',
+      'يمكنك تعديل بيانات ملفك الشخصي في أي وقت داخل التطبيق، وإيقاف تتبّع الخطوات أو المزامنة التلقائية من الإعدادات، وتسجيل الخروج في أي وقت. خيار «حذف الحساب» في الإعدادات يمسح بيانات التطبيق المخزنة على جهازك ويسجّل خروجك. ولطلب حذف حسابك السحابي وبياناته المتزامنة نهائيًا، تواصل معنا عبر خيارات الدعم الموضحة في صفحة الإعدادات داخل التطبيق، وسنحذف بيانات حسابك خلال فترة معقولة.',
   },
   {
     titleEn: '7. Children\u2019s privacy',
