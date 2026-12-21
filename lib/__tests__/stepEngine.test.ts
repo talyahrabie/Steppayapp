@@ -5,6 +5,7 @@ import {
   isDayRollover,
   mergeDailyTotals,
   resolvePrimarySource,
+  resolveWatchCreditMode,
   startOfDayKey,
 } from '../stepEngine';
 
@@ -226,5 +227,47 @@ describe('resolvePrimarySource — permission-denied fallback', () => {
   it('returns null when neither source can provide totals', () => {
     expect(resolvePrimarySource({ available: false, granted: false }, false)).toBeNull();
     expect(resolvePrimarySource({ available: true, granted: false }, false)).toBeNull();
+  });
+});
+
+describe('resolveWatchCreditMode — lag fix (2026-12-21)', () => {
+  it('reconciles against the authoritative total while one is readable', () => {
+    expect(resolveWatchCreditMode(true)).toBe('authoritative');
+  });
+
+  it('reconciles before the first authoritative read resolves', () => {
+    // Unknown yet: never credit a raw delta that the OS total may
+    // already include (the reconciliation itself reports the truth).
+    expect(resolveWatchCreditMode(null)).toBe('authoritative');
+  });
+
+  it('falls back to delta crediting only when no source can answer', () => {
+    expect(resolveWatchCreditMode(false)).toBe('delta');
+  });
+
+  it('authoritative reconciliation + advanced baseline never double-counts', () => {
+    // Session: accounted 1000. Watch cumulative at last event: 100.
+    // User walks 50; iOS delays the watch callback, but a poll
+    // reconciliation reads the OS total 1050 and credits the 50.
+    let accounted = 1000;
+    const poll = mergeDailyTotals(accounted, [1050]);
+    expect(poll).toEqual({ todayTotal: 1050, newSteps: 50 });
+    accounted = poll.todayTotal;
+    // The delayed watch event (cumulative 150) now arrives. In
+    // authoritative mode its delta is discarded and the baseline
+    // advances to 150 — accounted stays 1050, not 1100.
+    const evt = computeWatchDelta(100, 150);
+    expect(evt.delta).toBe(50);
+    expect(resolveWatchCreditMode(true)).toBe('authoritative');
+    // A follow-up reconciliation sees no difference: idempotent.
+    expect(mergeDailyTotals(accounted, [1050])).toEqual({
+      todayTotal: 1050,
+      newSteps: 0,
+    });
+    // If the authoritative source then stops answering, delta
+    // crediting resumes from baseline 150: the next 20 steps credit
+    // exactly 20, with the earlier 50 not re-credited.
+    expect(resolveWatchCreditMode(false)).toBe('delta');
+    expect(computeWatchDelta(evt.baseline, 170).delta).toBe(20);
   });
 });

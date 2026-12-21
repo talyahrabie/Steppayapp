@@ -175,3 +175,35 @@ export function mergeDailyTotals(
   const accounted = Math.max(0, Math.floor(accountedToday));
   return { todayTotal: merged.todayTotal, newSteps: merged.todayTotal - accounted };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Watch-event crediting mode.
+//
+// iOS delivers `watchStepCount` callbacks in delayed batches (CMPedometer
+// coalesces them), so crediting raw watch deltas makes the on-screen
+// counter lag and jump. The OS day total (`getStepCountAsync`) reads the
+// same underlying store and is usually fresher than the callback stream.
+// Therefore, whenever an authoritative total can be read, a watch event
+// only TRIGGERS a reconciliation (catch-up) and its delta is discarded —
+// the baseline still advances to the event's cumulative value, so if the
+// authoritative source later stops answering, delta crediting resumes
+// from exactly that point with nothing double-counted and nothing lost.
+// Delta crediting remains the fallback for providers that cannot answer
+// historical ranges at all (authoritative read returns null).
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type WatchCreditMode = 'authoritative' | 'delta';
+
+/**
+ * Decide how a watch event may credit steps.
+ * - `authoritativeAnswered === false`: the last reconciliation could not
+ *   read any authoritative total → credit watch deltas (fallback).
+ * - otherwise (true, or not yet known): reconcile against the
+ *   authoritative total; never credit the raw delta, because the total
+ *   already includes those steps.
+ */
+export function resolveWatchCreditMode(
+  authoritativeAnswered: boolean | null
+): WatchCreditMode {
+  return authoritativeAnswered === false ? 'delta' : 'authoritative';
+}

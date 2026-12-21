@@ -23,6 +23,7 @@ import {
   endOfDayKey,
   isDayRollover,
   mergeDailyTotals,
+  resolveWatchCreditMode,
   startOfDayKey,
 } from '../../lib/stepEngine';
 import {
@@ -49,6 +50,20 @@ interface PedometerData {
 }
 
 const SYNC_INTERVAL_MS = 60_000;
+
+/**
+ * While the app is foregrounded, reconcile against the authoritative OS
+ * day total at least this often. iOS batches `watchStepCount` callbacks
+ * with noticeable delay, so without this poll the on-screen counter can
+ * lag behind the steps the OS has already recorded; the poll bounds the
+ * visible lag to ~15s (watch events usually trigger a reconciliation
+ * sooner). Reconciliation is idempotent (max-merge), so polling can
+ * never double-count.
+ */
+const CATCHUP_POLL_MS = 15_000;
+
+/** Minimum spacing between watch-triggered reconciliations. */
+const WATCH_CATCHUP_MIN_MS = 4_000;
 
 /**
  * AsyncStorage key for the day (`YYYY-MM-DD`) the goal-reached
@@ -128,8 +143,13 @@ function markHealthAsked(): void {
  * (`getStepCountAsync`) and, when the user granted it, the health
  * platform (Apple HealthKit / Health Connect via lib/healthSync.ts),
  * which keeps counting while the app is closed and includes companion
- * devices. `watchStepCount` contributes only deltas after subscription
- * time, so no source ever double-counts. When health access is denied
+ * devices. `watchStepCount` events trigger reconciliations against
+ * those totals (iOS batches the callbacks with delay, so raw deltas
+ * would lag the display); delta crediting remains only as the
+ * fallback when no authoritative total can be read — see
+ * resolveWatchCreditMode in lib/stepEngine.ts. A 15s foreground poll
+ * bounds the visible lag even when watch callbacks are silent. When
+ * health access is denied
  * or the native module is absent (Expo Go), the hook silently falls
  * back to the pedometer-only behaviour.
  *
@@ -176,6 +196,17 @@ export const usePedometer = () => {
 
   const subscriptionRef = useRef<{ remove: () => void } | null>(null);
   const lastCumulativeRef = useRef<number | null>(null);
+  /**
+   * Whether the last reconciliation could read an authoritative day
+   * total (pedometer provider or health platform). null = not yet
+   * known this session. Drives resolveWatchCreditMode: watch events
+   * reconcile instead of crediting raw deltas while this is not false.
+   */
+  const authoritativeRef = useRef<boolean | null>(null);
+  /** Wall-clock ms of the last reconciliation start (throttle). */
+  const lastCatchUpRef = useRef(0);
+  /** Latest AppState, so the poll only runs while foregrounded. */
+  const appStateRef = useRef<string>('active');
   const todayStepsRef = useRef(0);
   const currentDateRef = useRef(todayKey());
   const lastSyncRef = useRef(0);
@@ -357,8 +388,13 @@ export const usePedometer = () => {
    * provider and health platform merged by max (never added, so the
    * same steps can never count twice). Only the not-yet-accounted
    * difference is fed into the points engine.
+   *
+   * Returns true when an authoritative total could be read (even if it
+   * credited nothing new); false when no source could answer, which is
+   * the signal for watch events to fall back to delta crediting.
    */
-  const catchUpFromSensor = useCallback(async () => {
+  const catchUpFromSensor = useCallback(async (): Promise<boolean> => {
+    lastCatchUpRef.current = Date.now();
     try {
       await ensureCurrentDay();
       let pedometerTotal: number | null = null;
@@ -372,7 +408,9 @@ export const usePedometer = () => {
         console.log('Error reading step count:', error);
       }
       const healthTotal = await fetchHealthTotal(currentDateRef.current);
-      if (pedometerTotal === null && healthTotal === null) return;
+      const answered = pedometerTotal !== null || healthTotal !== null;
+      authoritativeRef.current = answered;
+      if (!answered) return false;
       const { todayTotal, newSteps } = mergeDailyTotals(
         todayStepsRef.current,
         [pedometerTotal, healthTotal]
@@ -382,8 +420,10 @@ export const usePedometer = () => {
         applyTodaySteps(todayTotal);
         syncNow();
       }
+      return true;
     } catch (error) {
       console.log('Error reconciling step counts:', error);
+      return authoritativeRef.current === true;
     }
   }, [applyTodaySteps, ensureCurrentDay, fetchHealthTotal, syncNow]);
 
@@ -402,6 +442,23 @@ export const usePedometer = () => {
       lastCumulativeRef.current = baseline;
       persistWatchState(currentDateRef.current, baseline);
       if (delta <= 0) return;
+      // iOS batches watch callbacks with delay, so a raw delta both
+      // lags the display and can re-report steps a reconciliation has
+      // already credited. While an authoritative day total is readable,
+      // the event only triggers a (throttled) reconciliation and the
+      // delta is discarded — the baseline above already advanced, so a
+      // later fallback to delta crediting resumes cleanly. Only when
+      // no authoritative source can answer do we credit the delta.
+      if (resolveWatchCreditMode(authoritativeRef.current) === 'authoritative') {
+        if (Date.now() - lastCatchUpRef.current >= WATCH_CATCHUP_MIN_MS) {
+          const answered = await catchUpFromSensor();
+          if (answered) return;
+        } else {
+          // A reconciliation just ran (or is the poll's job within
+          // CATCHUP_POLL_MS); the steps are in the OS total it reads.
+          return;
+        }
+      }
       addStepsRef.current(delta);
       applyTodaySteps(todayStepsRef.current + delta);
       syncNow();
@@ -526,15 +583,29 @@ export const usePedometer = () => {
     init();
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
+      appStateRef.current = nextState;
       if (nextState === 'active' && stepTracking) {
         // Foreground: explicit rollover check + OS reconciliation,
         // serialized with any in-flight watch readings.
-        enqueue(catchUpFromSensor);
+        enqueue(async () => { await catchUpFromSensor(); });
       }
     });
 
+    // Foreground reconciliation poll: bounds the visible counter lag
+    // when the OS delays watch callbacks (iOS batching). Skipped while
+    // backgrounded — the foreground catch-up above reconciles on
+    // return, and the OS keeps counting meanwhile.
+    const pollTimer = stepTracking
+      ? setInterval(() => {
+          if (appStateRef.current === 'active') {
+            enqueue(async () => { await catchUpFromSensor(); });
+          }
+        }, CATCHUP_POLL_MS)
+      : null;
+
     return () => {
       cancelled = true;
+      if (pollTimer) clearInterval(pollTimer);
       authListener.subscription.unsubscribe();
       appStateSub.remove();
       if (subscriptionRef.current) {
@@ -552,7 +623,10 @@ export const usePedometer = () => {
     await syncNow(true);
   }, [syncNow]);
 
-  const refresh = useCallback(() => enqueue(catchUpFromSensor), [enqueue, catchUpFromSensor]);
+  const refresh = useCallback(
+    () => enqueue(async () => { await catchUpFromSensor(); }),
+    [enqueue, catchUpFromSensor]
+  );
 
   return {
     ...data,
