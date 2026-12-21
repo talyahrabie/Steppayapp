@@ -133,12 +133,14 @@ export default function HomeScreen() {
 
   const handleNotifications = () => {
     // Notifications now live inside Settings (the standalone
-    // notifications screen has been removed).
-    router.push('/(tabs)/settings');
+    // notifications screen has been removed). navigate, never push:
+    // push to a tab route remounts the tab navigator at Home
+    // (2026-12-21 device bug — Profile rows landed on Home).
+    router.navigate('/(tabs)/settings');
   };
 
   const handleProfile = () => {
-    router.push('/(tabs)/profile');
+    router.navigate('/(tabs)/profile');
   };
 
   return (
@@ -244,7 +246,7 @@ export default function HomeScreen() {
             icon="gift"
             colors={['#4CAF50', '#388E3C']}
             rightIcon="chevron-forward"
-            onPress={() => router.push('/(tabs)/rewards')}
+            onPress={() => router.navigate('/(tabs)/rewards')}
           />
 
           <FeatureCard

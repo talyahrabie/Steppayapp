@@ -51,7 +51,7 @@ function AuthGate() {
   useEffect(() => {
     const sub = addNotificationTapListener((route) => {
       pendingNotifRouteRef.current = route;
-      router.push(route as any);
+      router.navigate(route as any);
     });
     getColdStartNotificationRoute().then((route) => {
       if (route) pendingNotifRouteRef.current = route;
@@ -127,7 +127,7 @@ function AuthGate() {
       if (pendingRoute && route !== undefined) {
         pendingNotifRouteRef.current = null;
         if (!segments.join('/').includes(pendingRoute.replace(/^\//, ''))) {
-          router.push(pendingRoute as any);
+          router.navigate(pendingRoute as any);
         }
       }
     })();
