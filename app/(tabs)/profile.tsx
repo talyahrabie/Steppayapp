@@ -248,7 +248,7 @@ export default function ProfileScreen() {
             {/* الإشعارات */}
             <TouchableOpacity
                 style={[styles.menuItem, { backgroundColor: colors.card, flexDirection: isAr ? 'row-reverse' : 'row' }]}
-                onPress={() => router.navigate('/(tabs)/settings')}
+                onPress={() => router.push('/settings')}
             >
               <LinearGradient colors={['#FF7043', '#FF7043']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.menuIconBg}>
                 <Ionicons name="notifications" size={22} color="#FFF" />
@@ -266,7 +266,7 @@ export default function ProfileScreen() {
             {/* الإعدادات العامة */}
             <TouchableOpacity 
               style={[styles.menuItem, { backgroundColor: colors.card, flexDirection: isAr ? 'row-reverse' : 'row' }]} 
-              onPress={() => router.navigate('/(tabs)/settings')} 
+              onPress={() => router.push('/settings')} 
             >
               <LinearGradient colors={['#50E3C2', '#50E3C2']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.menuIconBg}>
                 <Ionicons name="settings" size={22} color="#FFF" />

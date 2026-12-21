@@ -167,6 +167,7 @@ function AuthGate() {
       <Stack.Screen name="terms_of_service" />
       <Stack.Screen name="info-page" />
       <Stack.Screen name="support" />
+      <Stack.Screen name="settings" />
     </Stack>
   );
 }

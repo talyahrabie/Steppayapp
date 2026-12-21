@@ -75,7 +75,7 @@ export default function InfoPage() {
     <StatusBar barStyle={colors.text === '#FFFFFF' ? 'light-content' : 'dark-content'} />
       <View style={[styles.header, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
         <TouchableOpacity
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/settings'))}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings'))}
         >
           <Ionicons name={isAr ? "arrow-forward" : "arrow-back"} size={24} color={colors.text} />
         </TouchableOpacity>

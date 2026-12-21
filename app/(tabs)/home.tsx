@@ -136,7 +136,7 @@ export default function HomeScreen() {
     // notifications screen has been removed). navigate, never push:
     // push to a tab route remounts the tab navigator at Home
     // (2026-12-21 device bug — Profile rows landed on Home).
-    router.navigate('/(tabs)/settings');
+    router.push('/settings');
   };
 
   const handleProfile = () => {

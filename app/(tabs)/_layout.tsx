@@ -55,7 +55,6 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'person' : 'person-outline'} size={size} color={asIconColor(color)} />,
         }}
       />
-      <Tabs.Screen name="settings" options={{ href: null }} />
     </Tabs>
   );
 }
