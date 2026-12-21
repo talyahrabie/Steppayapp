@@ -9,6 +9,10 @@ interface MiniPlayerProps {
   artist: string;
   imageUrl?: string;
   isPlaying: boolean;
+  /** Playback progress 0..1 (real position, not decorative). */
+  progress?: number;
+  /** Called with a 0..1 ratio when the user scrubs. */
+  onSeek?: (ratio: number) => void;
   onPlayPause: () => void;
   onNext: () => void;
   onPrevious: () => void;
@@ -19,11 +23,13 @@ const MiniPlayer: React.FC<MiniPlayerProps> = ({
   artist,
   imageUrl,
   isPlaying,
+  progress = 0,
+  onSeek,
   onPlayPause,
   onNext,
   onPrevious,
 }) => {
-  const [progress, setProgress] = useState(0.35);
+  const [scrubbing, setScrubbing] = useState<number | null>(null);
 
   return (
     <LinearGradient
@@ -57,10 +63,14 @@ const MiniPlayer: React.FC<MiniPlayerProps> = ({
         <View style={styles.progressContainer}>
           <Slider
             style={styles.slider}
+            value={scrubbing ?? progress}
+            onValueChange={(v) => setScrubbing(v)}
+            onSlidingComplete={(v) => {
+              setScrubbing(null);
+              onSeek?.(v);
+            }}
             minimumValue={0}
             maximumValue={1}
-            value={progress}
-            onValueChange={setProgress}
             minimumTrackTintColor="#4A90E2"
             maximumTrackTintColor="rgba(255,255,255,0.3)"
             thumbTintColor="#4A90E2"
@@ -92,6 +102,8 @@ const MiniPlayer: React.FC<MiniPlayerProps> = ({
 
 const styles = StyleSheet.create({
   container: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,

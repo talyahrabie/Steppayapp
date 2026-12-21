@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, Text, StyleSheet, SafeAreaView, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Text, StyleSheet, SafeAreaView, TouchableOpacity, View, StatusBar } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from './context/AppContext';
@@ -11,8 +11,9 @@ export default function Disclaimer() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <StatusBar barStyle={colors.text === '#FFFFFF' ? 'light-content' : 'dark-content'} />
       <View style={[styles.header, { borderBottomColor: colors.border, flexDirection: isAr ? 'row-reverse' : 'row' }]}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/settings'))}>
           <Ionicons name={isAr ? "arrow-forward" : "arrow-back"} size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: colors.text, marginHorizontal: 15 }]}>{t('disclaimer_title')}</Text>

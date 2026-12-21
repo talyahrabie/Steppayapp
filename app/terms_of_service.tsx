@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, Text, StyleSheet, SafeAreaView, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Text, StyleSheet, SafeAreaView, TouchableOpacity, View, StatusBar } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from './context/AppContext';
@@ -64,9 +64,9 @@ const SECTIONS: Section[] = [
     titleEn: '7. Changes to these terms',
     titleAr: '٧. التعديلات على هذه الشروط',
     bodyEn:
-      'We may update these terms from time to time; the current version is always available in this screen. Continued use of the app after changes take effect means you accept the updated terms.\n\nLast updated: November 2026.',
+      'We may update these terms from time to time; the current version is always available in this screen. Continued use of the app after changes take effect means you accept the updated terms.\n\nLast updated: December 2026.',
     bodyAr:
-      'قد نحدّث هذه الشروط من وقت لآخر؛ والنسخة الحالية متاحة دائمًا في هذه الشاشة. واستمرارك في استخدام التطبيق بعد سريان التعديلات يعني قبولك للشروط المحدّثة.\n\nآخر تحديث: نوفمبر ٢٠٢٦.',
+      'قد نحدّث هذه الشروط من وقت لآخر؛ والنسخة الحالية متاحة دائمًا في هذه الشاشة. واستمرارك في استخدام التطبيق بعد سريان التعديلات يعني قبولك للشروط المحدّثة.\n\nآخر تحديث: ديسمبر ٢٠٢٦.',
   },
 ];
 
@@ -77,8 +77,9 @@ export default function TermsOfService() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <StatusBar barStyle={colors.text === '#FFFFFF' ? 'light-content' : 'dark-content'} />
       <View style={[styles.header, { borderBottomColor: colors.border, flexDirection: isAr ? 'row-reverse' : 'row' }]}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/settings'))}>
           <Ionicons name={isAr ? "arrow-forward" : "arrow-back"} size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: colors.text, marginHorizontal: 15 }]}>{t('terms')}</Text>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, Text, StyleSheet, SafeAreaView, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Text, StyleSheet, SafeAreaView, TouchableOpacity, View, StatusBar } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from './context/AppContext';
@@ -21,14 +21,18 @@ const SECTIONS: Section[] = [
     titleAr: '١. المعلومات التي نجمعها',
     bodyEn:
       'Account information: your email address and authentication credentials, managed securely through Supabase Auth when you create an account or sign in.\n\n' +
-      'Activity data: step counts recorded by your device\u2019s motion sensor, and the values derived from them (estimated distance, calories, points and daily goal progress).\n\n' +
-      'Profile information you choose to provide: name, phone number, age and a profile photo. These are stored on your device; your email is stored with your account.\n\n' +
+      'Activity data: step counts recorded by your device\u2019s motion sensor, and the values derived from them (estimated distance, calories, points and daily goal progress). With your permission, the app can also read step counts from Apple Health or Health Connect so steps walked while the app was closed still count. The app only reads step counts from these platforms; it does not write health data or read any other health categories.\n\n' +
+      'Profile information you choose to provide: name, phone number, age and a profile photo. Your name, profile photo, phone number and age sync to your account so they appear across your devices.\n\n' +
+      'Notification token: if you enable notifications, a device push token is stored with your account so reminders can reach your device.\n\n' +
+      'Anonymous usage events: basic in-app events (such as app opens and goal completions) without personal content, used to understand app reliability.\n\n' +
       'Rewards activity: the rewards you redeem and the points you spend.\n\n' +
       'App preferences: theme, language and feature toggles, stored on your device.',
     bodyAr:
       'معلومات الحساب: بريدك الإلكتروني وبيانات تسجيل الدخول، وتُدار بأمان عبر خدمة Supabase Auth عند إنشاء حساب أو تسجيل الدخول.\n\n' +
-      'بيانات النشاط: عدد الخطوات التي يسجلها حسّاس الحركة في جهازك، والقيم المشتقة منها (المسافة التقديرية والسعرات والنقاط وتقدّم الهدف اليومي).\n\n' +
-      'معلومات الملف الشخصي التي تختار إضافتها: الاسم ورقم الهاتف والعمر وصورة الملف الشخصي. تُحفظ هذه على جهازك، بينما يُحفظ بريدك الإلكتروني مع حسابك.\n\n' +
+      'بيانات النشاط: عدد الخطوات التي يسجلها حسّاس الحركة في جهازك، والقيم المشتقة منها (المسافة التقديرية والسعرات والنقاط وتقدّم الهدف اليومي). وبإذنك، يمكن للتطبيق أيضًا قراءة عدد الخطوات من Apple Health أو Health Connect حتى تُحسب الخطوات التي مشيتها أثناء إغلاق التطبيق. يقرأ التطبيق عدد الخطوات فقط من هذه المنصات؛ ولا يكتب أي بيانات صحية ولا يقرأ أي فئات صحية أخرى.\n\n' +
+      'معلومات الملف الشخصي التي تختار إضافتها: الاسم ورقم الهاتف والعمر وصورة الملف الشخصي. تتم مزامنة الاسم وصورة الملف الشخصي ورقم الهاتف والعمر مع حسابك لتظهر عبر أجهزتك.\n\n' +
+      'رمز التنبيهات: إذا فعّلت التنبيهات، يُحفظ رمز إشعارات الجهاز مع حسابك حتى تصلك التذكيرات.\n\n' +
+      'أحداث استخدام مجهولة: أحداث أساسية داخل التطبيق (مثل فتح التطبيق وإتمام الأهداف) دون أي محتوى شخصي، تُستخدم لفهم موثوقية التطبيق.\n\n' +
       'نشاط المكافآت: المكافآت التي تستبدلها والنقاط التي تنفقها.\n\n' +
       'تفضيلات التطبيق: المظهر واللغة وإعدادات الميزات، وتُحفظ على جهازك.',
   },
@@ -68,9 +72,9 @@ const SECTIONS: Section[] = [
     titleEn: '6. Your choices and rights',
     titleAr: '٦. خياراتك وحقوقك',
     bodyEn:
-      'You can edit your profile details at any time in the app, turn step tracking or auto-sync off in Settings, and sign out at any time. The "Delete Account" option in Settings erases the app data stored on your device and signs you out. To request permanent deletion of your cloud account and its synced data, contact us through the support options shown in the app\u2019s Settings page, and we will delete your account data within a reasonable period.',
+      'You can edit your profile details at any time in the app, turn step tracking or auto-sync off in Settings, and sign out at any time. The "Delete Account" option in Settings erases the app data stored on your device and signs you out. To request permanent deletion of your cloud account and its synced data, email us at Steppay26@gmail.com from your account email address; we will delete your account and its synced data within 30 days and confirm by reply.',
     bodyAr:
-      'يمكنك تعديل بيانات ملفك الشخصي في أي وقت داخل التطبيق، وإيقاف تتبّع الخطوات أو المزامنة التلقائية من الإعدادات، وتسجيل الخروج في أي وقت. خيار «حذف الحساب» في الإعدادات يمسح بيانات التطبيق المخزنة على جهازك ويسجّل خروجك. ولطلب حذف حسابك السحابي وبياناته المتزامنة نهائيًا، تواصل معنا عبر خيارات الدعم الموضحة في صفحة الإعدادات داخل التطبيق، وسنحذف بيانات حسابك خلال فترة معقولة.',
+      'يمكنك تعديل بيانات ملفك الشخصي في أي وقت داخل التطبيق، وإيقاف تتبّع الخطوات أو المزامنة التلقائية من الإعدادات، وتسجيل الخروج في أي وقت. خيار «حذف الحساب» في الإعدادات يمسح بيانات التطبيق المخزنة على جهازك ويسجّل خروجك. ولطلب حذف حسابك السحابي وبياناته المتزامنة نهائيًا، راسلنا على Steppay26@gmail.com من بريد حسابك؛ وسنحذف حسابك وبياناته المتزامنة خلال ٣٠ يومًا ونؤكد ذلك بالرد عليك.',
   },
   {
     titleEn: '7. Children\u2019s privacy',
@@ -84,9 +88,9 @@ const SECTIONS: Section[] = [
     titleEn: '8. Changes to this policy',
     titleAr: '٨. التعديلات على هذه السياسة',
     bodyEn:
-      'We may update this policy from time to time. Material changes will be reflected in this screen with a new "last updated" date. Continued use of the app after changes take effect means you accept the updated policy.\n\nLast updated: November 2026.',
+      'We may update this policy from time to time. Material changes will be reflected in this screen with a new "last updated" date. Continued use of the app after changes take effect means you accept the updated policy.\n\nLast updated: December 2026.',
     bodyAr:
-      'قد نحدّث هذه السياسة من وقت لآخر. ستظهر التعديلات الجوهرية في هذه الشاشة مع تاريخ «آخر تحديث» جديد. واستمرارك في استخدام التطبيق بعد سريان التعديلات يعني قبولك للسياسة المحدّثة.\n\nآخر تحديث: نوفمبر ٢٠٢٦.',
+      'قد نحدّث هذه السياسة من وقت لآخر. ستظهر التعديلات الجوهرية في هذه الشاشة مع تاريخ «آخر تحديث» جديد. واستمرارك في استخدام التطبيق بعد سريان التعديلات يعني قبولك للسياسة المحدّثة.\n\nآخر تحديث: ديسمبر ٢٠٢٦.',
   },
 ];
 
@@ -97,8 +101,9 @@ export default function PrivacyPolicy() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <StatusBar barStyle={colors.text === '#FFFFFF' ? 'light-content' : 'dark-content'} />
       <View style={[styles.header, { borderBottomColor: colors.border, flexDirection: isAr ? 'row-reverse' : 'row' }]}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/settings'))}>
           <Ionicons name={isAr ? "arrow-forward" : "arrow-back"} size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: colors.text, marginHorizontal: 15 }]}>{t('privacy')}</Text>

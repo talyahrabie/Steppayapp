@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
-import { AppProvider } from './context/AppContext';
+import * as SplashScreen from 'expo-splash-screen';
+import { AppProvider, useApp } from './context/AppContext';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { supabase } from '../lib/supabase';
 import { ONBOARDING_SEEN_KEY } from '../lib/config';
@@ -17,9 +18,13 @@ import {
 // Notification handler: how notifications present in the foreground.
 initSentry();
 initNotificationHandler();
+// Hold the native splash until persisted settings (theme/language)
+// are applied, so dark-mode users never see a light flash on cold
+// start (2026-12-21 audit).
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 // Routes reachable without a session (after onboarding has been seen).
-const PUBLIC_ROUTES = new Set(['login', 'onboarding', 'privacy', 'terms_of_service', 'info-page', 'disclaimer']);
+const PUBLIC_ROUTES = new Set(['login', 'onboarding', 'privacy', 'terms_of_service', 'info-page', 'disclaimer', 'reset-password']);
 
 /**
  * Auth gate:
@@ -31,6 +36,7 @@ const PUBLIC_ROUTES = new Set(['login', 'onboarding', 'privacy', 'terms_of_servi
  *    login/onboarding/splash screens.
  */
 function AuthGate() {
+  const { hydrated, colors } = useApp();
   const router = useRouter();
   const segments = useSegments();
   const [ready, setReady] = useState(false);
@@ -74,8 +80,13 @@ function AuthGate() {
     };
   }, []);
 
-  // The onboarding screen sets the flag itself when finished/skipped;
-  // re-read it on navigation changes so the gate reacts immediately.
+  // The onboarding screen sets the flag itself when finished/skipped.
+  // The routing decision below reads the flag FRESH from storage on
+  // every navigation change instead of trusting state set by a
+  // parallel effect — the state-based version raced: finishing
+  // onboarding navigated to /login before the re-read resolved, and
+  // the gate bounced first-time users back to slide 1
+  // (2026-12-21 audit).
   useEffect(() => {
     AsyncStorage.getItem(ONBOARDING_SEEN_KEY).then((value) => {
       setOnboardingSeen(value === 'true');
@@ -84,12 +95,19 @@ function AuthGate() {
 
   useEffect(() => {
     if (!ready) return;
-    const route = segments[0] as string | undefined; // undefined === index splash
+    let cancelled = false;
+    (async () => {
+      const seen =
+        (await AsyncStorage.getItem(ONBOARDING_SEEN_KEY).catch(() => null)) ===
+        'true';
+      if (cancelled) return;
+      setOnboardingSeen(seen);
+      const route = segments[0] as string | undefined; // undefined === index splash
 
-    if (!onboardingSeen) {
-      if (route !== 'onboarding') router.replace('/onboarding');
-      return;
-    }
+      if (!seen) {
+        if (route !== 'onboarding') router.replace('/onboarding');
+        return;
+      }
 
     if (!session) {
       if (route !== undefined && !PUBLIC_ROUTES.has(route)) {
@@ -103,22 +121,42 @@ function AuthGate() {
       return;
     }
 
-    // Signed in and inside the app: honour a cold-start notification
-    // route exactly once (warm taps navigate directly in the listener).
-    const pendingRoute = pendingNotifRouteRef.current;
-    if (pendingRoute && route !== undefined) {
-      pendingNotifRouteRef.current = null;
-      if (!segments.join('/').includes(pendingRoute.replace(/^\//, ''))) {
-        router.push(pendingRoute as any);
+      // Signed in and inside the app: honour a cold-start notification
+      // route exactly once (warm taps navigate directly in the listener).
+      const pendingRoute = pendingNotifRouteRef.current;
+      if (pendingRoute && route !== undefined) {
+        pendingNotifRouteRef.current = null;
+        if (!segments.join('/').includes(pendingRoute.replace(/^\//, ''))) {
+          router.push(pendingRoute as any);
+        }
       }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, session, segments, router]);
+
+  useEffect(() => {
+    if (hydrated) {
+      SplashScreen.hideAsync().catch(() => {});
     }
-  }, [ready, session, onboardingSeen, segments, router]);
+  }, [hydrated]);
+
+  if (!hydrated) return null;
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        // Themed scene background: no white flash on transitions or
+        // overscroll in dark mode (2026-12-21 audit).
+        contentStyle: { backgroundColor: colors.background },
+      }}
+    >
       <Stack.Screen name="index" />
       <Stack.Screen name="onboarding" />
       <Stack.Screen name="login" />
+      <Stack.Screen name="reset-password" />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="achievements" />
       <Stack.Screen name="history" />
@@ -128,6 +166,7 @@ function AuthGate() {
       <Stack.Screen name="disclaimer" />
       <Stack.Screen name="terms_of_service" />
       <Stack.Screen name="info-page" />
+      <Stack.Screen name="support" />
     </Stack>
   );
 }

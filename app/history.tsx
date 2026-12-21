@@ -16,6 +16,7 @@ import { supabase } from '../lib/supabase';
 import { getMergedHistoryRange, DayRecord } from '../lib/stepHistory';
 import { DAILY_STEP_GOAL } from '../lib/config';
 import { useApp } from './context/AppContext';
+import { formatDate, formatNumber } from '../lib/format';
 import { formatDistanceKm, unitLabel } from '../lib/units';
 
 type Period = 'week' | 'month' | 'year';
@@ -42,15 +43,17 @@ const parseKey = (key: string): Date => {
 const dayTitle = (
   record: DayRecord,
   indexFromEnd: number,
-  t: (key: string) => string
+  t: (key: string) => string,
+  language: 'en' | 'ar'
 ): string => {
   if (indexFromEnd === 0) return t('history_today');
   if (indexFromEnd === 1) return t('history_yesterday');
-  return parseKey(record.date).toLocaleDateString('en-US', { weekday: 'long' });
+  return formatDate(parseKey(record.date), language, { weekday: 'long' });
 };
 
 export default function HistoryScreen() {
-  const { colors, t, theme, units } = useApp();
+  const { colors, t, theme, units, language } = useApp();
+  const isAr = language === 'ar';
   const [selectedPeriod, setSelectedPeriod] = useState<Period>('week');
   const [records, setRecords] = useState<DayRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -86,7 +89,7 @@ export default function HistoryScreen() {
 
   // Chart always shows the most recent 7 days.
   const chartData = records.slice(-7).map((r) => ({
-    day: parseKey(r.date).toLocaleDateString('en-US', { weekday: 'short' }),
+    day: formatDate(parseKey(r.date), language, { weekday: 'short' }),
     steps: r.steps,
   }));
 
@@ -107,7 +110,7 @@ export default function HistoryScreen() {
           const date = parseKey(`${monthKey}-01`);
           return {
             key: monthKey,
-            title: date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+            title: formatDate(date, language, { month: 'long', year: 'numeric' }),
             subtitle: `${days.filter((d) => d.steps > 0).length} ${t('history_active_days')}`,
             steps,
             distanceKm: days.reduce((s, d) => s + d.distanceKm, 0),
@@ -119,12 +122,8 @@ export default function HistoryScreen() {
     }
     return [...records].reverse().map((r, i) => ({
       key: r.date,
-      title: dayTitle(r, i, t),
-      subtitle: parseKey(r.date).toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
+      title: dayTitle(r, i, t, language),
+      subtitle: formatDate(parseKey(r.date), language),
       steps: r.steps,
       distanceKm: r.distanceKm,
       calories: r.calories,
@@ -141,8 +140,11 @@ export default function HistoryScreen() {
 
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
+        <TouchableOpacity
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/home'))}
+          style={styles.backButton}
+        >
+          <Ionicons name={isAr ? 'arrow-forward' : 'arrow-back'} size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: colors.text }]}>{t('history_title')}</Text>
         <View style={styles.headerSpacer} />
@@ -193,7 +195,7 @@ export default function HistoryScreen() {
               <View style={styles.summaryRow}>
                 <View style={[styles.summaryItem, { backgroundColor: colors.background }]}>
                   <Ionicons name="footsteps" size={20} color="#4A90E2" />
-                  <Text style={[styles.summaryValue, { color: colors.text }]}>{totalSteps.toLocaleString()}</Text>
+                  <Text style={[styles.summaryValue, { color: colors.text }]}>{formatNumber(totalSteps, language)}</Text>
                   <Text style={[styles.summaryLabel, { color: colors.subText }]}>{t('history_total_steps')}</Text>
                 </View>
                 <View style={[styles.summaryItem, { backgroundColor: colors.background }]}>
@@ -205,12 +207,12 @@ export default function HistoryScreen() {
               <View style={styles.summaryRow}>
                 <View style={[styles.summaryItem, { backgroundColor: colors.background }]}>
                   <Ionicons name="flame" size={20} color="#E53935" />
-                  <Text style={[styles.summaryValue, { color: colors.text }]}>{totalCalories.toLocaleString()}</Text>
+                  <Text style={[styles.summaryValue, { color: colors.text }]}>{formatNumber(totalCalories, language)}</Text>
                   <Text style={[styles.summaryLabel, { color: colors.subText }]}>{t('history_calories')}</Text>
                 </View>
                 <View style={[styles.summaryItem, { backgroundColor: colors.background }]}>
                   <Ionicons name="trending-up" size={20} color="#FFA726" />
-                  <Text style={[styles.summaryValue, { color: colors.text }]}>{avgSteps.toLocaleString()}</Text>
+                  <Text style={[styles.summaryValue, { color: colors.text }]}>{formatNumber(avgSteps, language)}</Text>
                   <Text style={[styles.summaryLabel, { color: colors.subText }]}>{t('history_daily_avg')}</Text>
                 </View>
               </View>
@@ -254,7 +256,7 @@ export default function HistoryScreen() {
                   <View style={styles.dayStats}>
                     <View style={styles.dayStat}>
                       <Ionicons name="footsteps" size={16} color={colors.subText} />
-                      <Text style={[styles.dayStatValue, { color: colors.subText }]}>{row.steps.toLocaleString()}</Text>
+                      <Text style={[styles.dayStatValue, { color: colors.subText }]}>{formatNumber(row.steps, language)}</Text>
                     </View>
                     <View style={styles.dayStat}>
                       <Ionicons name="map" size={16} color={colors.subText} />

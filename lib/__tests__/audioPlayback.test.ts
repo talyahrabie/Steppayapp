@@ -58,6 +58,7 @@ describe('configureAudioSession', () => {
       playsInSilentMode: true,
       shouldPlayInBackground: true,
       allowsRecording: false,
+      interruptionMode: 'doNotMix',
     });
   });
 
@@ -111,8 +112,8 @@ describe('createTrackPlayer', () => {
     });
 
     expect(seen).toEqual([
-      { isLoaded: true, playing: true, isBuffering: false, didJustFinish: false, error: null },
-      { isLoaded: true, playing: false, isBuffering: false, didJustFinish: true, error: null },
+      { isLoaded: true, playing: true, isBuffering: false, didJustFinish: false, currentTime: 12, duration: 187, error: null },
+      { isLoaded: true, playing: false, isBuffering: false, didJustFinish: true, currentTime: 187, duration: 187, error: null },
     ]);
   });
 

@@ -14,9 +14,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.rabee.steppay",
       "infoPlist": {
-        "NSMotionUsageDescription": "نحتاج للوصول لحساس الحركة لعد خطواتك ومكافأتك عليها",
-        "NSPhotoLibraryUsageDescription": "نحتاج للوصول إلى معرض الصور لتغيير صورة البروفايل الخاصة بك",
-        "NSCameraUsageDescription": "نحتاج للوصول إلى الكاميرا لالتقاط صورة للبروفايل"
+        "NSMotionUsageDescription": "StePPay counts your steps to turn them into points and rewards. / يعدّ StePPay خطواتك لتحويلها إلى نقاط ومكافآت.",
+        "NSPhotoLibraryUsageDescription": "StePPay needs access to your photos to set your profile picture. / يحتاج StePPay إلى الوصول لصورك لتعيين صورتك الشخصية.",
+        "NSCameraUsageDescription": "StePPay needs camera access to take a profile picture. / يحتاج StePPay إلى الكاميرا لالتقاط صورة شخصية."
       }
     },
     "android": {
@@ -60,8 +60,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "يحتاج التطبيق للوصول إلى الصور لتتمكن من تغيير صورة ملفك الشخصي.",
-          "cameraPermission": "يحتاج التطبيق للوصول إلى الكاميرا لتتمكن من التقاط صورة لملفك الشخصي."
+          "photosPermission": "StePPay needs access to your photos to set your profile picture. / يحتاج StePPay إلى الوصول لصورك لتعيين صورتك الشخصية.",
+          "cameraPermission": "StePPay needs camera access to take a profile picture. / يحتاج StePPay إلى الكاميرا لالتقاط صورة شخصية."
         }
       ],
       "react-native-health-connect",

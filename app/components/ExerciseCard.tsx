@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useApp } from '../context/AppContext';
 
 interface ExerciseCardProps {
   title: string;
@@ -9,6 +10,8 @@ interface ExerciseCardProps {
   difficulty: string;
   imageUrl?: string;
   category: string;
+  /** Completed today — shows a check chip on the card. */
+  completed?: boolean;
   onStart: () => void;
 }
 
@@ -49,14 +52,22 @@ const ExerciseCard: React.FC<ExerciseCardProps> = ({
   difficulty,
   imageUrl,
   category,
+  completed,
   onStart,
 }) => {
+  const { colors, t, language } = useApp();
+  const isAr = language === 'ar';
   const categoryColor = getCategoryColor(category);
   const categoryIcon = getCategoryIcon(category);
   const [imageFailed, setImageFailed] = useState(false);
+  const [lastImageUrl, setLastImageUrl] = useState(imageUrl);
+  if (imageUrl !== lastImageUrl) {
+    setLastImageUrl(imageUrl);
+    setImageFailed(false);
+  }
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, { backgroundColor: colors.card }]}>
       {/* Image (remote; a dead URL degrades to a category panel,
           never a blank white card — 2026-12-21 phone test) */}
       {imageUrl && !imageFailed ? (
@@ -74,32 +85,61 @@ const ExerciseCard: React.FC<ExerciseCardProps> = ({
 
       {/* Content */}
       <View style={styles.content}>
-        <View style={styles.header}>
-          <View style={[styles.iconContainer, { backgroundColor: `${categoryColor}20` }]}>
+        <View style={[styles.header, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
+          <View
+            style={[
+              styles.iconContainer,
+              {
+                backgroundColor: `${categoryColor}20`,
+                marginRight: isAr ? 0 : 12,
+                marginLeft: isAr ? 12 : 0,
+              },
+            ]}
+          >
             <Ionicons name={categoryIcon} size={20} color={categoryColor} />
           </View>
           <View style={styles.titleContainer}>
-            <Text style={styles.title}>{title}</Text>
-            <Text style={styles.description} numberOfLines={2}>
+            <Text style={[styles.title, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>{title}</Text>
+            <Text
+              style={[styles.description, { color: colors.subText, textAlign: isAr ? 'right' : 'left' }]}
+              numberOfLines={2}
+            >
               {description}
             </Text>
           </View>
-          <TouchableOpacity style={styles.startButton} onPress={onStart}>
-            <Text style={styles.startText}>START</Text>
-            <Ionicons name="play-circle" size={24} color="#4CAF50" />
+          <TouchableOpacity
+            style={[styles.startButton, { backgroundColor: `${categoryColor}22` }]}
+            onPress={onStart}
+            accessibilityLabel={`${t('exercise_start')} ${title}`}
+          >
+            <Text style={[styles.startText, { color: categoryColor }]}>{t('exercise_start')}</Text>
+            <Ionicons name="play-circle" size={24} color={categoryColor} />
           </TouchableOpacity>
         </View>
 
         {/* Meta info */}
-        <View style={styles.meta}>
-          <View style={styles.metaItem}>
-            <Ionicons name="time-outline" size={14} color="#888" />
-            <Text style={styles.metaText}>{duration} min</Text>
+        <View
+          style={[
+            styles.meta,
+            { borderTopColor: colors.border, flexDirection: isAr ? 'row-reverse' : 'row' },
+          ]}
+        >
+          <View style={[styles.metaItem, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
+            <Ionicons name="time-outline" size={14} color={colors.subText} />
+            <Text style={[styles.metaText, { color: colors.subText }]}>
+              {duration} {t('exercise_min')}
+            </Text>
           </View>
-          <View style={styles.metaItem}>
-            <Ionicons name="speedometer-outline" size={14} color="#888" />
-            <Text style={styles.metaText}>{difficulty}</Text>
+          <View style={[styles.metaItem, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
+            <Ionicons name="speedometer-outline" size={14} color={colors.subText} />
+            <Text style={[styles.metaText, { color: colors.subText }]}>{difficulty}</Text>
           </View>
+          {completed && (
+            <View style={[styles.metaItem, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
+              <Ionicons name="checkmark-circle" size={14} color="#4CAF50" />
+              <Text style={[styles.metaText, { color: '#4CAF50' }]}>{t('act_session_done')}</Text>
+            </View>
+          )}
         </View>
       </View>
     </View>

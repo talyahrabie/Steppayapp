@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useApp } from '../context/AppContext';
 
 interface Category {
   id: string;
@@ -20,13 +21,19 @@ const CategoryTabs: React.FC<CategoryTabsProps> = ({
   activeCategory,
   onCategoryChange,
 }) => {
+  const { language } = useApp();
+  const isAr = language === 'ar';
+  const ordered = isAr ? [...categories].reverse() : categories;
   return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.container}
+      contentContainerStyle={[
+        styles.container,
+        { flexDirection: isAr ? 'row-reverse' : 'row' },
+      ]}
     >
-      {categories.map((category) => {
+      {ordered.map((category) => {
         const isActive = activeCategory === category.id;
         return (
           <TouchableOpacity

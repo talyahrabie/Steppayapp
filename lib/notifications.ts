@@ -3,7 +3,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { supabase, isSupabaseConfigured } from './supabase';
-import { REMINDER_HOUR, REMINDER_MINUTE } from './notificationLogic';
+import {
+  DHIKR_EVENING_HOUR,
+  DHIKR_EVENING_MINUTE,
+  DHIKR_MORNING_HOUR,
+  DHIKR_MORNING_MINUTE,
+  REMINDER_HOUR,
+  REMINDER_MINUTE,
+} from './notificationLogic';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Local + remote push notifications (expo-notifications) — Phase 1 Batch B.
@@ -27,6 +34,7 @@ import { REMINDER_HOUR, REMINDER_MINUTE } from './notificationLogic';
 // ─────────────────────────────────────────────────────────────────────────────
 
 const REMINDER_ID_KEY = 'notif_daily_reminder_id_v1';
+const DHIKR_IDS_KEY = 'notif_dhikr_reminder_ids_v1';
 const PERMISSION_ASKED_KEY = 'notif_permission_asked_v1';
 
 /** True when running inside Expo Go (limited notification support). */
@@ -45,6 +53,17 @@ export function isExpoGo(): boolean {
  */
 export function initNotificationHandler(): void {
   try {
+    // Android 8+ delivers notifications silently at low importance
+    // unless a channel with proper importance exists
+    // (2026-12-21 audit).
+    if (Platform.OS === 'android') {
+      Notifications.setNotificationChannelAsync('default', {
+        name: 'StePPay reminders',
+        importance: Notifications.AndroidImportance.HIGH,
+        sound: 'default',
+        vibrationPattern: [0, 250, 250, 250],
+      }).catch((e) => console.log('Notification channel setup failed:', e));
+    }
     Notifications.setNotificationHandler({
       handleNotification: async () => ({
         shouldShowAlert: true,
@@ -105,6 +124,7 @@ export async function hasAskedNotificationPermission(): Promise<boolean> {
 export async function scheduleDailyReminder(content: {
   title: string;
   body: string;
+  sound?: boolean;
 }): Promise<string | null> {
   try {
     await cancelDailyReminder();
@@ -112,8 +132,8 @@ export async function scheduleDailyReminder(content: {
       content: {
         title: content.title,
         body: content.body,
-        sound: true,
-        data: { route: '/(tabs)/settings' },
+        sound: content.sound !== false,
+        data: { route: '/(tabs)/home' },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DAILY,
@@ -146,14 +166,17 @@ export async function cancelDailyReminder(): Promise<void> {
 export async function fireImmediateNotification(content: {
   title: string;
   body: string;
+  sound?: boolean;
+  /** In-app route opened on tap (defaults to Home). */
+  route?: string;
 }): Promise<boolean> {
   try {
     await Notifications.scheduleNotificationAsync({
       content: {
         title: content.title,
         body: content.body,
-        sound: true,
-        data: { route: '/(tabs)/settings' },
+        sound: content.sound !== false,
+        data: { route: content.route ?? '/(tabs)/home' },
       },
       trigger: null,
     });
@@ -161,6 +184,70 @@ export async function fireImmediateNotification(content: {
   } catch (e) {
     console.log('Firing local notification failed:', e);
     return false;
+  }
+}
+
+/**
+ * (Re)schedule the two daily azkar reminders (morning + evening) for
+ * the dhikr-reminders setting. Any previously scheduled pair is
+ * cancelled first, so language/sound changes never stack duplicates.
+ * Tapping a reminder opens Home with today's Daily Azkar open
+ * (?azkar=1), so the tap lands on the azkar themselves.
+ */
+export async function scheduleDhikrReminders(content: {
+  morning: { title: string; body: string };
+  evening: { title: string; body: string };
+  sound?: boolean;
+}): Promise<boolean> {
+  try {
+    await cancelDhikrReminders();
+    const make = (c: { title: string; body: string }, hour: number, minute: number) =>
+      Notifications.scheduleNotificationAsync({
+        content: {
+          title: c.title,
+          body: c.body,
+          sound: content.sound !== false,
+          data: { route: '/(tabs)/home?azkar=1' },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DAILY,
+          hour,
+          minute,
+        },
+      });
+    const morningId = await make(
+      content.morning,
+      DHIKR_MORNING_HOUR,
+      DHIKR_MORNING_MINUTE
+    );
+    const eveningId = await make(
+      content.evening,
+      DHIKR_EVENING_HOUR,
+      DHIKR_EVENING_MINUTE
+    );
+    await AsyncStorage.setItem(
+      DHIKR_IDS_KEY,
+      JSON.stringify([morningId, eveningId])
+    ).catch(() => {});
+    return true;
+  } catch (e) {
+    console.log('Scheduling dhikr reminders failed:', e);
+    return false;
+  }
+}
+
+/** Cancel the azkar reminder pair if scheduled. */
+export async function cancelDhikrReminders(): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(DHIKR_IDS_KEY);
+    if (!raw) return;
+    const ids = JSON.parse(raw) as string[];
+    for (const id of ids) {
+      await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+    }
+    await AsyncStorage.removeItem(DHIKR_IDS_KEY).catch(() => {});
+  } catch (e) {
+    console.log('Cancelling dhikr reminders failed:', e);
   }
 }
 

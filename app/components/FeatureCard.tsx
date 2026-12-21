@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useApp } from '../context/AppContext';
 
 interface FeatureCardProps {
   title: string;
@@ -24,13 +25,15 @@ const FeatureCard: React.FC<FeatureCardProps> = ({
   onPress,
   showChart,
 }) => {
+  const { t, language } = useApp();
+  const isAr = language === 'ar';
   return (
-    <TouchableOpacity onPress={onPress} activeOpacity={0.85}>
+    <TouchableOpacity onPress={onPress} activeOpacity={0.85} accessibilityLabel={title}>
       <LinearGradient
         colors={colors}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={styles.card}
+        style={[styles.card, { flexDirection: isAr ? 'row-reverse' : 'row' }]}
       >
         {/* Left icon */}
         <View style={styles.iconContainer}>
@@ -41,12 +44,12 @@ const FeatureCard: React.FC<FeatureCardProps> = ({
 
         {/* Content */}
         <View style={styles.content}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.description}>{description}</Text>
+          <Text style={[styles.title, { textAlign: isAr ? 'right' : 'left' }]}>{title}</Text>
+          <Text style={[styles.description, { textAlign: isAr ? 'right' : 'left' }]}>{description}</Text>
           {showChart && (
-            <TouchableOpacity style={styles.detailsButton}>
-              <Text style={styles.detailsText}>View Details</Text>
-            </TouchableOpacity>
+            <View style={styles.detailsButton}>
+              <Text style={styles.detailsText}>{t('view_details')}</Text>
+            </View>
           )}
         </View>
 

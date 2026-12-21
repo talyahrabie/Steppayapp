@@ -123,6 +123,17 @@ drop policy if exists "redemptions: insert own" on public.redemptions;
 create policy "redemptions: insert own"
   on public.redemptions for insert
   with check (auth.uid() = user_id);
+-- redemptions: update own rows (2026-12-21 audit). The app syncs with an
+-- upsert on (user_id, client_id); when the first insert commits but the
+-- response is lost, the retry takes the conflict UPDATE path. Without
+-- this policy every retry was RLS-denied and the record stayed
+-- "pending" forever. The update may only touch the owner's own rows.
+drop policy if exists "redemptions: update own" on public.redemptions;
+create policy "redemptions: update own"
+  on public.redemptions for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
 
 -- ── Anti-cheat step flags (Phase 1, Batch A) ────────────────────────────────
 -- One row per batch of steps the on-device plausibility gate withheld
@@ -245,6 +256,11 @@ create table if not exists public.profiles (
   avatar_url   text,
   updated_at   timestamptz not null default now()
 );
+-- Phone + age sync (2026-12-21 audit: these lived only on-device and
+-- were lost on reinstall/device change).
+alter table public.profiles add column if not exists phone text;
+alter table public.profiles add column if not exists age integer;
+
 
 alter table public.profiles enable row level security;
 
@@ -306,3 +322,149 @@ create policy "avatars: delete own folder"
     bucket_id = 'avatars'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Exercises catalog (2026-12-21 audit): the Activity screen fetches this
+-- table so content updates need no app release; the app falls back to a
+-- bundled copy when the table is empty/unreachable. Public read; writes
+-- are owner-only via the SQL editor / service role (no client policies).
+create table if not exists public.exercises (
+  id text primary key,
+  category text not null,
+  title_en text not null default '',
+  title_ar text not null default '',
+  description_en text not null default '',
+  description_ar text not null default '',
+  instructions_en text not null default '',
+  instructions_ar text not null default '',
+  duration_minutes integer not null default 5,
+  difficulty_en text not null default '',
+  difficulty_ar text not null default '',
+  image_url text not null default '',
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+alter table public.exercises enable row level security;
+
+drop policy if exists "exercises: public read" on public.exercises;
+create policy "exercises: public read"
+  on public.exercises for select
+  using (true);
+
+insert into public.exercises
+  (id, category, title_en, title_ar, description_en, description_ar,
+   instructions_en, instructions_ar, duration_minutes, difficulty_en,
+   difficulty_ar, image_url, sort_order)
+values
+  ('ex1','exercises','Squats','تمرين القرفصاء (Squats)','Strengthens legs and glutes','لتقوية عضلات الأرجل والمؤخرة',
+   E'1. Stand with feet shoulder-width apart.\n2. Bend your knees as if sitting on a chair.\n3. Keep your back straight, then rise back up.',
+   E'1. قف مباعداً بين قدميك.\n2. اثنِ ركبتيك وكأنك تجلس على كرسي.\n3. حافظ على استقامة ظهرك ثم اصعد.',
+   10,'Beginner','مبتدئ','https://images.unsplash.com/photo-1574680096145-d05b474e2155?w=800&q=80',1),
+  ('ex2','exercises','Push-ups','تمرين الضغط (Push-ups)','Build upper body strength','لتقوية عضلات الصدر والذراعين',
+   E'1. Lie face down.\n2. Place your palms level with your shoulders.\n3. Push your body up, then lower slowly.',
+   E'1. استلقِ على وجهك.\n2. ضع كفيك بمحاذاة الكتفين.\n3. ادفع جسمك للأعلى ثم انزل ببطء.',
+   10,'Intermediate','متوسط','https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?w=800&q=80',2),
+  ('ex3','exercises','Plank','تمرين البلانك (Plank)','Core strength & stability','لشد عضلات البطن والجذع',
+   E'1. Rest on your forearms.\n2. Keep your body in a straight line.\n3. Hold as long as you can.',
+   E'1. ارتكِز على ساعديك.\n2. حافظ على جسمك مستقيماً.\n3. اثبت لأطول فترة ممكنة.',
+   5,'Intermediate','متوسط','https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=800&q=80',3),
+  ('rel1','relaxation','Box Breathing','تنفس الصندوق','Calm your nervous system','تهدئة الأعصاب فوراً',
+   'Inhale 4s, hold 4s, exhale 4s, hold 4s. Repeat.','شهيق 4 ثوان - حبس 4 ثوان - زفير 4 ثوان - حبس 4 ثوان. كرر.',
+   5,'Easy','سهل','https://images.unsplash.com/photo-1506126613408-eca07ce68773?w=800&q=80',4),
+  ('nut1','nutrition','Power Salad','طبق السلطة المتكامل','Energy boosting meal','وجبة خفيفة مليئة بالطاقة',
+   'Mix: spinach, tomatoes, cucumber, and olive oil.','اخلط: سبانخ، طماطم، خيار، زيت زيتون.',
+   10,'Easy','سهل','https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=800&q=80',5),
+  ('rem1','remembrances','Sayyid al-Istighfar','سيد الاستغفار','Whoever says it with certainty enters Paradise','من قالها موقناً بها دخل الجنة',
+   E'Allahumma anta Rabbi la ilaha illa anta, khalaqtani wa ana abduka...\n\nاللهم أنت ربي لا إله إلا أنت، خلقتني وأنا عبدك وأنا على عهدك ووعدك ما استطعت، أعوذ بك من شر ما صنعت، أبوئ لك بنعمتك علي وأبوئ بذنبي، فاغفر لي فإنه لا يغفر الذنوب إلا أنت.',
+   'اللهم أنت ربي لا إله إلا أنت، خلقتني وأنا عبدك وأنا على عهدك ووعدك ما استطعت، أعوذ بك من شر ما صنعت، أبوئ لك بنعمتك علي وأبوئ بذنبي، فاغفر لي فإنه لا يغفر الذنوب إلا أنت.',
+   3,'Dhikr','ذكر','https://images.unsplash.com/photo-1564121211835-e88c852648ab?w=800&q=80',6),
+  ('rem2','remembrances','The Enduring Righteous Words','الباقيات الصالحات','The most beloved words to Allah','أحب الكلام إلى الله',
+   E'- SubhanAllah\n- Alhamdulillah\n- La ilaha illallah\n- Allahu Akbar',
+   E'- سبحان الله\n- والحمد لله\n- ولا إله إلا الله\n- والله أكبر',
+   5,'Dhikr','ذكر','https://images.unsplash.com/photo-1519817650390-64a93db51149?w=800&q=80',7),
+  ('rem3','remembrances','Sending Blessings on the Prophet','الصلاة على النبي','Peace and blessings be upon him','صلى الله عليه وسلم',
+   E'Allahumma salli wa sallim wa barik ala Sayyidina Muhammad.\n\nاللهم صل وسلم وبارك على سيدنا محمد.',
+   'اللهم صل وسلم وبارك على سيدنا محمد.',
+   5,'Dhikr','ذكر','https://images.unsplash.com/photo-1584551246679-0daf3d275d0f?w=800&q=80',8),
+  ('rem4','remembrances','Al-Hawqala','الحوقلة','A treasure from the treasures of Paradise','كنز من كنوز الجنة',
+   E'La hawla wa la quwwata illa billah.\n\nلا حول ولا قوة إلا بالله',
+   'لا حول ولا قوة إلا بالله',
+   2,'Dhikr','ذكر','https://images.unsplash.com/photo-1512632578888-169bbbc64f33?w=800&q=80',9)
+on conflict (id) do update set
+  category = excluded.category,
+  title_en = excluded.title_en,
+  title_ar = excluded.title_ar,
+  description_en = excluded.description_en,
+  description_ar = excluded.description_ar,
+  instructions_en = excluded.instructions_en,
+  instructions_ar = excluded.instructions_ar,
+  duration_minutes = excluded.duration_minutes,
+  difficulty_en = excluded.difficulty_en,
+  difficulty_ar = excluded.difficulty_ar,
+  image_url = excluded.image_url,
+  sort_order = excluded.sort_order;
+-- StePPay — طلبات الدعم + تصويت البراندات (2026-12-21)
+-- شغّل الملف كله مرة واحدة في Supabase → SQL Editor → Run.
+-- آمن لإعادة التشغيل (idempotent).
+
+-- 1) جدول طلبات الدعم داخل التطبيق
+create table if not exists public.support_requests (
+  id text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  subject text not null,
+  message text not null,
+  status text not null default 'open' check (status in ('open','answered','closed')),
+  created_at timestamptz not null default now()
+);
+
+alter table public.support_requests enable row level security;
+
+drop policy if exists "support_requests_select_own" on public.support_requests;
+create policy "support_requests_select_own"
+  on public.support_requests for select
+  using (auth.uid() = user_id);
+
+drop policy if exists "support_requests_insert_own" on public.support_requests;
+create policy "support_requests_insert_own"
+  on public.support_requests for insert
+  with check (auth.uid() = user_id);
+
+-- ملحوظة: تغيير الحالة (answered/closed) يتم من لوحة Supabase
+-- بحساب المالك فقط — التطبيق لا يملك صلاحية تحديث الحالة.
+
+-- 2) جدول تصويت البراندات (إشارة طلب للتفاوض مع الشركاء)
+create table if not exists public.brand_votes (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  category text not null,
+  brand text not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, category)
+);
+
+alter table public.brand_votes enable row level security;
+
+drop policy if exists "brand_votes_select_own" on public.brand_votes;
+create policy "brand_votes_select_own"
+  on public.brand_votes for select
+  using (auth.uid() = user_id);
+
+drop policy if exists "brand_votes_insert_own" on public.brand_votes;
+create policy "brand_votes_insert_own"
+  on public.brand_votes for insert
+  with check (auth.uid() = user_id);
+
+drop policy if exists "brand_votes_update_own" on public.brand_votes;
+create policy "brand_votes_update_own"
+  on public.brand_votes for update
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- 3) تحقق (النتيجة المتوقعة: support_requests_table=1 ، brand_votes_table=1 ، policies=5)
+select
+  (select count(*) from information_schema.tables
+    where table_schema='public' and table_name='support_requests') as support_requests_table,
+  (select count(*) from information_schema.tables
+    where table_schema='public' and table_name='brand_votes') as brand_votes_table,
+  (select count(*) from pg_policies
+    where schemaname='public' and tablename in ('support_requests','brand_votes')) as policies;

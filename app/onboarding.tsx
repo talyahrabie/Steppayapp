@@ -8,8 +8,8 @@ import {
   FlatList,
   Animated,
   Image,
-  type ImageSourcePropType,
-} from 'react-native';
+  useWindowDimensions,
+  type ImageSourcePropType, StatusBar } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -62,16 +62,32 @@ const slides: OnboardingSlide[] = [
 ];
 
 export default function OnboardingScreen() {
-  const { t, colors } = useApp();
+  const { t, colors, language } = useApp();
+  const isAr = language === 'ar';
+  const { height: windowHeight } = useWindowDimensions();
+  // Short screens: shrink the artwork so dots + CTA always fit
+  // (2026-12-21 audit — fixed heights pushed the CTA off-screen).
+  const imageHeight = Math.min(420, Math.max(220, windowHeight * 0.42));
   const [currentIndex, setCurrentIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
   const scrollX = useRef(new Animated.Value(0)).current;
 
   /** Mark onboarding as seen (persisted) and route by session state. */
   const completeOnboarding = async () => {
-    await AsyncStorage.setItem(ONBOARDING_SEEN_KEY, 'true');
-    const { data } = await supabase.auth.getSession();
-    router.replace(data.session ? '/(tabs)/home' : '/login');
+    try {
+      await AsyncStorage.setItem(ONBOARDING_SEEN_KEY, 'true');
+    } catch (e) {
+      // A storage failure must not make the tap dead: route onward
+      // anyway (the gate re-reads storage and will simply show
+      // onboarding again next launch if the write truly failed).
+      console.log('Saving onboarding flag failed:', e);
+    }
+    try {
+      const { data } = await supabase.auth.getSession();
+      router.replace(data.session ? '/(tabs)/home' : '/login');
+    } catch {
+      router.replace('/login');
+    }
   };
 
   const handleNext = () => {
@@ -89,7 +105,11 @@ export default function OnboardingScreen() {
 
   const renderSlide = ({ item, index }: { item: OnboardingSlide; index: number }) => (
     <View style={styles.slide}>
-      <Image source={item.image} style={styles.slideImage} resizeMode="cover" />
+      <Image
+        source={item.image}
+        style={[styles.slideImage, { height: imageHeight }]}
+        resizeMode="cover"
+      />
       <Text style={[styles.title, { color: colors.text }]}>{t(item.titleKey)}</Text>
       <Text style={[styles.description, { color: colors.subText }]}>
         {t(item.descKey)}
@@ -127,8 +147,12 @@ export default function OnboardingScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle={colors.text === '#FFFFFF' ? 'light-content' : 'dark-content'} />
       {/* Skip Button */}
-      <TouchableOpacity style={styles.skipButton} onPress={handleSkip}>
+      <TouchableOpacity
+        style={[styles.skipButton, isAr ? { left: 20, right: undefined } : { right: 20 }]}
+        onPress={handleSkip}
+      >
         <Text style={[styles.skipText, { color: colors.subText }]}>{t('ob_skip')}</Text>
       </TouchableOpacity>
 
@@ -146,8 +170,17 @@ export default function OnboardingScreen() {
           { useNativeDriver: false }
         )}
         onMomentumScrollEnd={(e) => {
-          const index = Math.round(e.nativeEvent.contentOffset.x / width);
+          const index = Math.min(
+            slides.length - 1,
+            Math.max(0, Math.round(e.nativeEvent.contentOffset.x / width))
+          );
           setCurrentIndex(index);
+        }}
+        onScrollToIndexFailed={(info) => {
+          flatListRef.current?.scrollToOffset({
+            offset: info.index * width,
+            animated: true,
+          });
         }}
       />
 
@@ -157,13 +190,17 @@ export default function OnboardingScreen() {
       {/* Next Button */}
       <TouchableOpacity style={styles.nextButton} onPress={handleNext}>
         <LinearGradient
-          colors={slides[currentIndex].colors}
+          colors={(slides[currentIndex] ?? slides[0]).colors}
           style={styles.nextGradient}
         >
           <Text style={styles.nextText}>
             {currentIndex === slides.length - 1 ? t('ob_start') : t('ob_next')}
           </Text>
-          <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
+          <Ionicons
+            name={isAr ? 'arrow-back' : 'arrow-forward'}
+            size={20}
+            color="#FFFFFF"
+          />
         </LinearGradient>
       </TouchableOpacity>
     </View>
@@ -192,11 +229,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 40,
-    paddingTop: 100,
+    paddingTop: 72,
   },
   slideImage: {
     width: width - 80,
-    aspectRatio: 0.85,
     borderRadius: 24,
     marginBottom: 36,
     backgroundColor: '#E0E0E0',

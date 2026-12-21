@@ -17,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 // استيراد مكتبة supabase (العميل الموحّد للمشروع السحابي)
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 import { useApp } from './context/AppContext';
 import {
@@ -25,8 +26,24 @@ import {
   sendPasswordResetEmail,
 } from '../lib/auth';
 
+/**
+ * Map Supabase auth errors to localized, user-meaningful messages
+ * (2026-12-21 audit: raw English server messages leaked into the
+ * Arabic UI).
+ */
+function authErrorKey(message: string): string {
+  const m = message.toLowerCase();
+  if (m.includes('invalid login credentials')) return 'auth_err_invalid';
+  if (m.includes('email not confirmed')) return 'auth_err_unconfirmed';
+  if (m.includes('already registered') || m.includes('already exists') || m.includes('user already')) return 'auth_err_exists';
+  if (m.includes('password should be') || m.includes('weak')) return 'auth_err_weak';
+  if (m.includes('rate limit') || m.includes('too many')) return 'auth_err_rate';
+  if (m.includes('network') || m.includes('fetch') || m.includes('timeout')) return 'auth_err_network';
+  return 'auth_err_generic';
+}
+
 export default function LoginScreen() {
-  const { colors, t, language } = useApp();
+  const { colors, t, language, changeLanguage } = useApp();
   const isAr = language === 'ar';
   const googleEnabled = isSocialAuthEnabled('google');
   const appleEnabled = isSocialAuthEnabled('apple');
@@ -37,6 +54,7 @@ export default function LoginScreen() {
   const [consent, setConsent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showEmailForm, setShowEmailForm] = useState(false);
+  const [illustrationFailed, setIllustrationFailed] = useState(false);
 
   // تسجيل الدخول بواسطة جوجل — عبر Supabase OAuth.
   // يعمل فقط بعد تفعيل موفّر Google في لوحة Supabase وضبط
@@ -51,7 +69,7 @@ export default function LoginScreen() {
     const result = await signInWithSocialProvider('google');
     setLoading(false);
     if (result.status === 'error') {
-      Alert.alert('Google Sign-In Error', result.message);
+      Alert.alert(t('login_error_title'), t(authErrorKey(result.message)));
     }
     // عند النجاح، مستمع الجلسة في app/_layout.tsx ينقل المستخدم للتطبيق.
   };
@@ -62,7 +80,7 @@ export default function LoginScreen() {
   // ثم اضبط EXPO_PUBLIC_APPLE_AUTH_ENABLED=true قبل الإطلاق.
   const handleAppleLogin = async () => {
     if (Platform.OS !== 'ios') {
-      Alert.alert('Apple sign-in', 'Apple sign-in is only available on iOS devices.');
+      Alert.alert(t('login_error_title'), t('login_apple_ios_only'));
       return;
     }
     if (!isSocialAuthEnabled('apple')) {
@@ -73,23 +91,23 @@ export default function LoginScreen() {
     const result = await signInWithSocialProvider('apple');
     setLoading(false);
     if (result.status === 'error') {
-      Alert.alert('Apple Sign-In Error', result.message);
+      Alert.alert(t('login_error_title'), t(authErrorKey(result.message)));
     }
   };
 
   // استعادة كلمة المرور — يرسل رابط إعادة تعيين إلى البريد المدخل
   const handleForgotPassword = async () => {
     if (!email) {
-      Alert.alert('Forgot Password', 'Enter your email address above first, then tap Forgot Password again.');
+      Alert.alert(t('login_forgot'), t('login_forgot_enter_email'));
       return;
     }
     setLoading(true);
-    const { error } = await sendPasswordResetEmail(email);
+    const { error } = await sendPasswordResetEmail(email.trim());
     setLoading(false);
     if (error) {
-      Alert.alert('Error', error);
+      Alert.alert(t('login_error_title'), t(authErrorKey(error)));
     } else {
-      Alert.alert('Check your email', 'We sent you a link to reset your password.');
+      Alert.alert(t('login_check_email_title'), t('login_reset_sent'));
     }
   };
 
@@ -100,7 +118,7 @@ export default function LoginScreen() {
       return;
     }
     if (!email || !password) {
-      Alert.alert('Error', 'Please enter email and password');
+      Alert.alert(t('login_error_title'), t('login_missing_fields'));
       return;
     }
 
@@ -108,39 +126,53 @@ export default function LoginScreen() {
 
     try {
       if (isSignUp) {
-        // 1. حالة إنشاء حساب جديد
-        const { error } = await supabase.auth.signUp({
-          email: email,
+        // 1. حالة إنشاء حساب جديد — الاسم والموافقة يُحفظان مع الحساب
+        // (2026-12-21 audit: the name was collected and discarded,
+        // and consent left no evidence trail).
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
           password: password,
+          options: {
+            data: {
+              full_name: name.trim(),
+              consent_at: new Date().toISOString(),
+              consent_version: '2026-12-21',
+            },
+          },
         });
 
         if (error) {
-          Alert.alert('Sign Up Error', error.message);
+          Alert.alert(t('login_error_title'), t(authErrorKey(error.message)));
         } else {
-          // نجاح التسجيل
-          Alert.alert(
-            'Success',
-            'Account created! Please check your email to verify your account.'
-          );
-          setIsSignUp(false); // العودة لشاشة الدخول
+          if (name.trim()) {
+            await AsyncStorage.setItem('user_name', name.trim()).catch(() => {});
+          }
+          if (data.session) {
+            // Email confirmation is off: a session exists and the
+            // auth gate routes home — no "check your email" detour.
+            router.replace('/(tabs)/home');
+          } else {
+            Alert.alert(t('login_check_email_title'), t('login_signup_verify'));
+            setIsSignUp(false); // العودة لشاشة الدخول
+          }
         }
 
       } else {
         // 2. حالة تسجيل الدخول
         const { error } = await supabase.auth.signInWithPassword({
-          email: email,
+          email: email.trim(),
           password: password,
         });
 
         if (error) {
-          Alert.alert('Login Error', error.message);
+          Alert.alert(t('login_error_title'), t(authErrorKey(error.message)));
         } else {
           // نجاح الدخول - الانتقال للشاشة الرئيسية
           router.replace('/(tabs)/home');
         }
       }
     } catch (err) {
-      Alert.alert('Error', 'An unexpected error occurred');
+      Alert.alert(t('login_error_title'), t('auth_err_generic'));
       console.log(err);
     } finally {
       setLoading(false);
@@ -167,9 +199,7 @@ export default function LoginScreen() {
               {isSignUp ? t('login_create_account') : t('login_welcome')}
             </Text>
             <Text style={[styles.formSubtitle, { color: colors.subText }]}>
-              {isSignUp
-                ? 'Sign up to start tracking your steps'
-                : 'Sign in to continue your journey'}
+              {isSignUp ? t('login_subtitle_signup') : t('login_subtitle_signin')}
             </Text>
 
             {isSignUp && (
@@ -282,13 +312,30 @@ export default function LoginScreen() {
       <StatusBar barStyle={colors.text === '#FFFFFF' ? 'light-content' : 'dark-content'} />
 
       <View style={styles.content}>
+        <TouchableOpacity
+          style={styles.langSwitch}
+          onPress={() => changeLanguage(isAr ? 'en' : 'ar')}
+          accessibilityLabel={isAr ? 'Switch to English' : 'التبديل إلى العربية'}
+        >
+          <Ionicons name="language" size={18} color={colors.icon} />
+          <Text style={[styles.langSwitchText, { color: colors.icon }]}>
+            {isAr ? 'English' : 'العربية'}
+          </Text>
+        </TouchableOpacity>
         {/* Illustration */}
         <View style={styles.illustrationContainer}>
-          <Image
-            source={{ uri: 'https://d64gsuwffb70l.cloudfront.net/6976dfec0c0ce3dfa04b9565_1769398410824_62ea1151.png' }}
-            style={styles.illustration}
-            resizeMode="contain"
-          />
+          {illustrationFailed ? (
+            <LinearGradient colors={['#4A90E2', '#9B59B6']} style={styles.illustrationFallback}>
+              <Ionicons name="footsteps" size={84} color="#FFFFFF" />
+            </LinearGradient>
+          ) : (
+            <Image
+              source={{ uri: 'https://d64gsuwffb70l.cloudfront.net/6976dfec0c0ce3dfa04b9565_1769398410824_62ea1151.png' }}
+              style={styles.illustration}
+              resizeMode="contain"
+              onError={() => setIllustrationFailed(true)}
+            />
+          )}
         </View>
 
         {/* Logo */}
@@ -297,7 +344,7 @@ export default function LoginScreen() {
           <Text style={styles.logoPP}>PP</Text>
           <Text style={styles.logoay}>ay</Text>
         </Text>
-        <Text style={[styles.tagline, { color: colors.subText }]}>Quick & secure access to your activity</Text>
+        <Text style={[styles.tagline, { color: colors.subText }]}>{t('login_tagline')}</Text>
 
         {/* Login Buttons */}
         <View style={styles.buttonsContainer}>
@@ -317,7 +364,7 @@ export default function LoginScreen() {
                   <Text style={styles.googleG}>G</Text>
                 </View>
               </View>
-              <Text style={styles.socialButtonText}>Continue with Google</Text>
+              <Text style={styles.socialButtonText}>{t('login_google')}</Text>
             </LinearGradient>
           </TouchableOpacity>
           )}
@@ -333,7 +380,7 @@ export default function LoginScreen() {
               <View style={styles.socialIconContainer}>
                 <Ionicons name="logo-apple" size={22} color="#FFFFFF" />
               </View>
-              <Text style={styles.appleButtonText}>Continue with Apple</Text>
+              <Text style={styles.appleButtonText}>{t('login_apple')}</Text>
             </View>
           </TouchableOpacity>
           )}
@@ -374,9 +421,9 @@ export default function LoginScreen() {
         </TouchableOpacity>
 
         {loading && (
-          <View style={styles.loadingOverlay}>
+          <View style={[styles.loadingOverlay, { backgroundColor: colors.background }]}>
             <ActivityIndicator size="large" color="#4A90E2" />
-            <Text style={styles.loadingText}>Signing in...</Text>
+            <Text style={styles.loadingText}>{t('login_signing_in')}</Text>
           </View>
         )}
       </View>
@@ -395,6 +442,22 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 30,
+    justifyContent: 'center',
+  },
+  langSwitch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  langSwitchText: { fontSize: 15, fontWeight: '600' },
+  illustrationFallback: {
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   illustrationContainer: {
