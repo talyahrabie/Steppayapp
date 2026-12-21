@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -53,12 +53,23 @@ const ExerciseCard: React.FC<ExerciseCardProps> = ({
 }) => {
   const categoryColor = getCategoryColor(category);
   const categoryIcon = getCategoryIcon(category);
+  const [imageFailed, setImageFailed] = useState(false);
 
   return (
     <View style={styles.card}>
-      {/* Image */}
-      {imageUrl && (
-        <Image source={{ uri: imageUrl }} style={styles.image} resizeMode="cover" />
+      {/* Image (remote; a dead URL degrades to a category panel,
+          never a blank white card — 2026-12-21 phone test) */}
+      {imageUrl && !imageFailed ? (
+        <Image
+          source={{ uri: imageUrl }}
+          style={styles.image}
+          resizeMode="cover"
+          onError={() => setImageFailed(true)}
+        />
+      ) : (
+        <View style={[styles.image, styles.imageFallback, { backgroundColor: `${categoryColor}30` }]}>
+          <Ionicons name={categoryIcon} size={44} color={categoryColor} />
+        </View>
       )}
 
       {/* Content */}
@@ -110,6 +121,10 @@ const styles = StyleSheet.create({
   image: {
     width: '100%',
     height: 160,
+  },
+  imageFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   content: {
     padding: 16,

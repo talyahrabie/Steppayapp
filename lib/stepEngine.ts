@@ -177,33 +177,64 @@ export function mergeDailyTotals(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Watch-event crediting mode.
+// Watch-stream implied totals (counter-lag fix v2, 2026-12-21).
 //
-// iOS delivers `watchStepCount` callbacks in delayed batches (CMPedometer
-// coalesces them), so crediting raw watch deltas makes the on-screen
-// counter lag and jump. The OS day total (`getStepCountAsync`) reads the
-// same underlying store and is usually fresher than the callback stream.
-// Therefore, whenever an authoritative total can be read, a watch event
-// only TRIGGERS a reconciliation (catch-up) and its delta is discarded —
-// the baseline still advances to the event's cumulative value, so if the
-// authoritative source later stops answering, delta crediting resumes
-// from exactly that point with nothing double-counted and nothing lost.
-// Delta crediting remains the fallback for providers that cannot answer
-// historical ranges at all (authoritative read returns null).
+// iOS delivers `watchStepCount` callbacks in delayed batches, and its
+// historical day-total query can ALSO lag behind the watch stream.
+// Crediting only one source therefore stalls the counter whenever that
+// source goes stale (v1 discarded watch deltas while the OS total was
+// readable; Ahmed's phone test showed the counter freezing when the
+// OS total stopped advancing).
+//
+// Robust rule: every source yields a LOWER BOUND of the true day
+// total, and the accounted total is their max — it can never exceed
+// the truth, so max-merging can never double-count:
+//   - OS day total (getStepCountAsync) — lower bound, sometimes stale.
+//   - Health total — lower bound, sometimes stale.
+//   - Watch-implied total = accountedAtAnchor + (cumulative −
+//     cumulativeAtAnchor), where the anchor pairs an accounted total
+//     with the watch cumulative observed at the same moment. The
+//     implied total advances with every watch event even when the OS
+//     query is stale, and stays ≤ the true total because the anchor's
+//     accounted value never exceeded the truth and the cumulative
+//     difference counts only real post-anchor steps.
+// When an authoritative total meets or exceeds the implied total, the
+// anchor is refreshed to (todayTotal, latestCumulative) so the implied
+// total restarts from the freshest truth (this also absorbs steps
+// walked while the app was dead, which the watch never saw). A
+// cumulative counter that goes backwards (reboot / re-subscription)
+// invalidates the anchor: implied becomes null until re-anchored.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type WatchCreditMode = 'authoritative' | 'delta';
+export interface WatchAnchor {
+  /** Accounted day total at the moment the anchor was set. */
+  accountedAtAnchor: number;
+  /** Watch cumulative reading observed at that same moment. */
+  cumulativeAtAnchor: number;
+}
+
+/** Create an anchor pairing the accounted total with a cumulative reading. */
+export function makeWatchAnchor(
+  accountedToday: number,
+  cumulative: number
+): WatchAnchor {
+  return {
+    accountedAtAnchor: Math.max(0, Math.floor(accountedToday)),
+    cumulativeAtAnchor: Math.max(0, Math.floor(cumulative)),
+  };
+}
 
 /**
- * Decide how a watch event may credit steps.
- * - `authoritativeAnswered === false`: the last reconciliation could not
- *   read any authoritative total → credit watch deltas (fallback).
- * - otherwise (true, or not yet known): reconcile against the
- *   authoritative total; never credit the raw delta, because the total
- *   already includes those steps.
+ * Day total implied by the watch stream since the anchor, or null
+ * when there is no anchor or the cumulative counter reset (went
+ * backwards) — the caller must re-anchor before trusting the stream.
  */
-export function resolveWatchCreditMode(
-  authoritativeAnswered: boolean | null
-): WatchCreditMode {
-  return authoritativeAnswered === false ? 'delta' : 'authoritative';
+export function watchImpliedTotal(
+  anchor: WatchAnchor | null,
+  cumulative: number
+): number | null {
+  if (!anchor) return null;
+  const cum = Math.max(0, Math.floor(cumulative));
+  if (cum < anchor.cumulativeAtAnchor) return null;
+  return anchor.accountedAtAnchor + (cum - anchor.cumulativeAtAnchor);
 }

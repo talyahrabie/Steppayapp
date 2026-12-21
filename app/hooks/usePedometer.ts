@@ -19,12 +19,13 @@ import {
 } from '../../lib/notifications';
 import { trackEvent } from '../../lib/analytics';
 import {
-  computeWatchDelta,
   endOfDayKey,
   isDayRollover,
+  makeWatchAnchor,
   mergeDailyTotals,
-  resolveWatchCreditMode,
   startOfDayKey,
+  watchImpliedTotal,
+  type WatchAnchor,
 } from '../../lib/stepEngine';
 import {
   fetchHealthStepsForDay,
@@ -62,8 +63,23 @@ const SYNC_INTERVAL_MS = 60_000;
  */
 const CATCHUP_POLL_MS = 15_000;
 
-/** Minimum spacing between watch-triggered reconciliations. */
-const WATCH_CATCHUP_MIN_MS = 4_000;
+/** Minimum spacing between OS-total reads triggered by watch events. */
+const OS_READ_MIN_MS = 3_000;
+
+/**
+ * Hard cap on one OS-total read. A hung native call must never block
+ * the serialized task chain (and with it the counter) forever; on
+ * timeout the read counts as unanswered and the watch-implied total
+ * carries the counter until the next poll.
+ */
+const SENSOR_READ_TIMEOUT_MS = 5_000;
+
+/**
+ * If no watch event arrives for this long while foregrounded, the
+ * subscription is presumed dead (Expo Go on iOS can stop delivering
+ * after background cycles) and is re-created by the poll watchdog.
+ */
+const WATCH_STALE_MS = 60_000;
 
 /**
  * AsyncStorage key for the day (`YYYY-MM-DD`) the goal-reached
@@ -74,19 +90,21 @@ const WATCH_CATCHUP_MIN_MS = 4_000;
 const GOAL_FIRED_KEY = 'goal_congrats_fired_date_v1';
 
 /**
- * AsyncStorage key for the last watch cumulative reading:
- * `{ date: 'YYYY-MM-DD', cumulative: number }`. Persisted so an app
- * restart mid-day can seed the delta baseline; if the new subscription's
- * counter restarted (the normal case) the first reading is lower than
- * the stored one and computeWatchDelta treats it as a counter reset —
- * either way no steps are lost or double-counted, because the OS
- * catch-up below is the source of truth for the day total.
+ * AsyncStorage key for the last watch cumulative reading and its
+ * anchor pair. Persisted so an app restart mid-day can seed the
+ * watch-implied total; if the new subscription's counter restarted
+ * (the normal case) the first reading falls below the anchor
+ * cumulative and reconciliation re-anchors — either way no steps are
+ * lost or double-counted, because every source is max-merged.
  */
 const WATCH_STATE_KEY = 'pedometer_watch_state_v1';
 
 interface WatchState {
   date: string;
   cumulative: number;
+  /** Anchor pair persisted alongside the latest cumulative reading. */
+  anchorAccounted?: number;
+  anchorCumulative?: number;
 }
 
 async function loadWatchState(): Promise<WatchState | null> {
@@ -104,10 +122,20 @@ async function loadWatchState(): Promise<WatchState | null> {
   }
 }
 
-function persistWatchState(date: string, cumulative: number): void {
-  AsyncStorage.setItem(WATCH_STATE_KEY, JSON.stringify({ date, cumulative })).catch(
-    (e) => console.log('Error saving pedometer watch state:', e)
-  );
+function persistWatchState(
+  date: string,
+  cumulative: number,
+  anchor: WatchAnchor | null
+): void {
+  AsyncStorage.setItem(
+    WATCH_STATE_KEY,
+    JSON.stringify({
+      date,
+      cumulative,
+      anchorAccounted: anchor?.accountedAtAnchor,
+      anchorCumulative: anchor?.cumulativeAtAnchor,
+    })
+  ).catch((e) => console.log('Error saving pedometer watch state:', e));
 }
 
 /**
@@ -143,12 +171,13 @@ function markHealthAsked(): void {
  * (`getStepCountAsync`) and, when the user granted it, the health
  * platform (Apple HealthKit / Health Connect via lib/healthSync.ts),
  * which keeps counting while the app is closed and includes companion
- * devices. `watchStepCount` events trigger reconciliations against
- * those totals (iOS batches the callbacks with delay, so raw deltas
- * would lag the display); delta crediting remains only as the
- * fallback when no authoritative total can be read — see
- * resolveWatchCreditMode in lib/stepEngine.ts. A 15s foreground poll
- * bounds the visible lag even when watch callbacks are silent. When
+ * devices. The watch stream contributes a third lower bound — the
+ * watch-implied total (see watchImpliedTotal in lib/stepEngine.ts) —
+ * so the counter advances whenever ANY source advances: iOS batches
+ * watch callbacks AND its day-total query can lag, but they rarely
+ * stall together. A 15s foreground poll reconciles even when watch
+ * callbacks are silent, and a watchdog re-subscribes a silent watch.
+ * When
  * health access is denied
  * or the native module is absent (Expo Go), the hook silently falls
  * back to the pedometer-only behaviour.
@@ -158,12 +187,16 @@ function markHealthAsked(): void {
  * end-of-day timestamp so their steps are judged against that day.
  *
  * Hardening properties:
- * - Watch deltas go through computeWatchDelta: a cumulative counter that
- *   goes backwards (device reboot / sensor restart) becomes a fresh
- *   baseline, never a negative delta.
- * - The last cumulative reading is persisted (same-day) so an app
- *   restart mid-day resumes delta counting without losing steps; the
- *   catch-up reconciles anything walked while the app was dead.
+ * - The watch-implied total derives from an anchor (accounted total +
+ *   cumulative reading at the same moment). A cumulative counter that
+ *   goes backwards (device reboot / sensor restart / re-subscription)
+ *   invalidates the anchor and reconciliation re-anchors — never a
+ *   negative or double-counted step.
+ * - The last cumulative reading and anchor are persisted (same-day)
+ *   so an app restart mid-day resumes implied counting without losing
+ *   steps; reconciliation recovers anything walked while the app was
+ *   dead. OS reads carry a hard timeout so a hung native call can
+ *   never freeze the chain.
  * - Midnight rollover closes the old day with the OS-authoritative total
  *   for that day (feeding any unaccounted steps into the points engine),
  *   persists + syncs it, and starts the new day from the OS total.
@@ -195,16 +228,18 @@ export const usePedometer = () => {
   });
 
   const subscriptionRef = useRef<{ remove: () => void } | null>(null);
-  const lastCumulativeRef = useRef<number | null>(null);
+  /** Latest watch cumulative reading this session (null until first event). */
+  const latestCumulativeRef = useRef<number | null>(null);
   /**
-   * Whether the last reconciliation could read an authoritative day
-   * total (pedometer provider or health platform). null = not yet
-   * known this session. Drives resolveWatchCreditMode: watch events
-   * reconcile instead of crediting raw deltas while this is not false.
+   * Anchor pairing an accounted total with the watch cumulative at
+   * the same moment; the watch-implied total derives from it (see
+   * watchImpliedTotal in lib/stepEngine.ts).
    */
-  const authoritativeRef = useRef<boolean | null>(null);
-  /** Wall-clock ms of the last reconciliation start (throttle). */
-  const lastCatchUpRef = useRef(0);
+  const watchAnchorRef = useRef<WatchAnchor | null>(null);
+  /** Wall-clock ms of the last watch event (watchdog). */
+  const lastWatchEventAtRef = useRef(0);
+  /** Wall-clock ms of the last OS-total read (throttle). */
+  const lastOsReadRef = useRef(0);
   /** Latest AppState, so the poll only runs while foregrounded. */
   const appStateRef = useRef<string>('active');
   const todayStepsRef = useRef(0);
@@ -377,93 +412,134 @@ export const usePedometer = () => {
     const oldDate = currentDateRef.current;
     const oldSteps = todayStepsRef.current;
     currentDateRef.current = today;
-    lastCumulativeRef.current = null;
+    latestCumulativeRef.current = null;
+    watchAnchorRef.current = null;
     applyTodaySteps(0);
     await closeOutDay(oldDate, oldSteps);
     return true;
   }, [applyTodaySteps, closeOutDay]);
 
   /**
-   * Reconcile with the authoritative counts for today — pedometer
-   * provider and health platform merged by max (never added, so the
-   * same steps can never count twice). Only the not-yet-accounted
-   * difference is fed into the points engine.
-   *
-   * Returns true when an authoritative total could be read (even if it
-   * credited nothing new); false when no source could answer, which is
-   * the signal for watch events to fall back to delta crediting.
+   * Read the OS day total with a hard timeout, so a hung native call
+   * can never block the serialized chain (and the counter) forever.
+   * Returns null on timeout/error — the watch-implied total then
+   * carries the reconciliation alone.
    */
-  const catchUpFromSensor = useCallback(async (): Promise<boolean> => {
-    lastCatchUpRef.current = Date.now();
+  const readOsTotal = useCallback(async (): Promise<number | null> => {
+    lastOsReadRef.current = Date.now();
     try {
-      await ensureCurrentDay();
-      let pedometerTotal: number | null = null;
-      try {
-        const end = new Date();
-        const start = new Date();
-        start.setHours(0, 0, 0, 0);
-        const result = await Pedometer.getStepCountAsync(start, end);
-        if (result) pedometerTotal = result.steps;
-      } catch (error) {
-        console.log('Error reading step count:', error);
-      }
-      const healthTotal = await fetchHealthTotal(currentDateRef.current);
-      const answered = pedometerTotal !== null || healthTotal !== null;
-      authoritativeRef.current = answered;
-      if (!answered) return false;
-      const { todayTotal, newSteps } = mergeDailyTotals(
-        todayStepsRef.current,
-        [pedometerTotal, healthTotal]
-      );
-      if (newSteps > 0) {
-        addStepsRef.current(newSteps);
-        applyTodaySteps(todayTotal);
-        syncNow();
-      }
-      return true;
+      const end = new Date();
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const result = await Promise.race([
+        Pedometer.getStepCountAsync(start, end),
+        new Promise<null>((resolve) =>
+          setTimeout(() => resolve(null), SENSOR_READ_TIMEOUT_MS)
+        ),
+      ]);
+      return result ? result.steps : null;
     } catch (error) {
-      console.log('Error reconciling step counts:', error);
-      return authoritativeRef.current === true;
+      console.log('Error reading step count:', error);
+      return null;
     }
-  }, [applyTodaySteps, ensureCurrentDay, fetchHealthTotal, syncNow]);
+  }, []);
+
+  /**
+   * Reconcile today's accounted total against every lower-bound
+   * source: OS day total, health total, and the watch-implied total.
+   * Max-merge credits only the not-yet-accounted difference, so the
+   * counter advances whenever ANY source advances and can never
+   * double-count (see lib/stepEngine.ts). With `readOs` false (watch
+   * events inside the OS-read throttle) the implied total alone
+   * reconciles — cheap and instant.
+   */
+  const reconcile = useCallback(
+    async (readOs: boolean) => {
+      try {
+        await ensureCurrentDay();
+        const osTotal = readOs ? await readOsTotal() : null;
+        const healthTotal = readOs
+          ? await fetchHealthTotal(currentDateRef.current)
+          : null;
+        const cumulative = latestCumulativeRef.current;
+        let implied =
+          cumulative !== null
+            ? watchImpliedTotal(watchAnchorRef.current, cumulative)
+            : null;
+        if (cumulative !== null && implied === null) {
+          // No anchor yet, or the cumulative counter reset: anchor at
+          // the current accounted total; the OS/health totals (read
+          // above, or the next poll) cover any gap.
+          watchAnchorRef.current = makeWatchAnchor(
+            todayStepsRef.current,
+            cumulative
+          );
+          implied = todayStepsRef.current;
+        }
+        const { todayTotal, newSteps } = mergeDailyTotals(
+          todayStepsRef.current,
+          [osTotal, healthTotal, implied]
+        );
+        if (newSteps > 0) {
+          addStepsRef.current(newSteps);
+          applyTodaySteps(todayTotal);
+          syncNow();
+        }
+        // An authoritative total at or beyond the implied total is
+        // the freshest truth: re-anchor so the implied total restarts
+        // from it (absorbs steps walked while the app was dead).
+        const authoritativeBest = Math.max(osTotal ?? -1, healthTotal ?? -1);
+        if (
+          cumulative !== null &&
+          authoritativeBest >= 0 &&
+          authoritativeBest >= (implied ?? -1)
+        ) {
+          watchAnchorRef.current = makeWatchAnchor(todayTotal, cumulative);
+        }
+        if (cumulative !== null) {
+          persistWatchState(
+            currentDateRef.current,
+            cumulative,
+            watchAnchorRef.current
+          );
+        }
+      } catch (error) {
+        console.log('Error reconciling step counts:', error);
+      }
+    },
+    [applyTodaySteps, ensureCurrentDay, fetchHealthTotal, readOsTotal, syncNow]
+  );
+
+  /** Back-compat name: full reconciliation including an OS read. */
+  const catchUpFromSensor = useCallback(
+    () => reconcile(true),
+    [reconcile]
+  );
 
   /** Handle one watchStepCount reading (always run inside the chain). */
   const handleWatchReading = useCallback(
     async (cumulative: number) => {
+      lastWatchEventAtRef.current = Date.now();
+      latestCumulativeRef.current = cumulative;
       const rolled = await ensureCurrentDay();
       if (rolled) {
-        // Seed the new day from the OS total before applying deltas.
-        await catchUpFromSensor();
+        // Seed the new day from the OS total before reconciling.
+        await reconcile(true);
+        return;
       }
-      const { delta, baseline } = computeWatchDelta(
-        lastCumulativeRef.current,
-        cumulative
-      );
-      lastCumulativeRef.current = baseline;
-      persistWatchState(currentDateRef.current, baseline);
-      if (delta <= 0) return;
-      // iOS batches watch callbacks with delay, so a raw delta both
-      // lags the display and can re-report steps a reconciliation has
-      // already credited. While an authoritative day total is readable,
-      // the event only triggers a (throttled) reconciliation and the
-      // delta is discarded — the baseline above already advanced, so a
-      // later fallback to delta crediting resumes cleanly. Only when
-      // no authoritative source can answer do we credit the delta.
-      if (resolveWatchCreditMode(authoritativeRef.current) === 'authoritative') {
-        if (Date.now() - lastCatchUpRef.current >= WATCH_CATCHUP_MIN_MS) {
-          const answered = await catchUpFromSensor();
-          if (answered) return;
-        } else {
-          // A reconciliation just ran (or is the poll's job within
-          // CATCHUP_POLL_MS); the steps are in the OS total it reads.
-          return;
-        }
+      if (!watchAnchorRef.current) {
+        watchAnchorRef.current = makeWatchAnchor(
+          todayStepsRef.current,
+          cumulative
+        );
       }
-      addStepsRef.current(delta);
-      applyTodaySteps(todayStepsRef.current + delta);
-      syncNow();
+      // Read the OS total at most every OS_READ_MIN_MS; between reads
+      // the watch-implied total reconciles on its own, so the display
+      // moves with the stream even while the OS query lags.
+      const readOs = Date.now() - lastOsReadRef.current >= OS_READ_MIN_MS;
+      await reconcile(readOs);
     },
-    [applyTodaySteps, catchUpFromSensor, ensureCurrentDay, syncNow]
+    [ensureCurrentDay, reconcile]
   );
 
   useEffect(() => {
@@ -521,13 +597,22 @@ export const usePedometer = () => {
       if (cancelled) return;
       if (storedToday > 0) applyTodaySteps(storedToday);
 
-      // Seed the watch baseline from the persisted last reading (same
-      // day only). A restarted counter is handled as a reset by
-      // computeWatchDelta, so seeding can never double-count.
+      // Seed the watch anchor from the persisted state (same day
+      // only). If the subscription counter restarted, the first new
+      // reading falls below the anchor cumulative and reconciliation
+      // re-anchors — seeding can never double-count.
       const watchState = await loadWatchState();
       if (cancelled) return;
       if (watchState && watchState.date === currentDateRef.current) {
-        lastCumulativeRef.current = watchState.cumulative;
+        latestCumulativeRef.current = watchState.cumulative;
+        watchAnchorRef.current =
+          typeof watchState.anchorAccounted === 'number' &&
+          typeof watchState.anchorCumulative === 'number'
+            ? makeWatchAnchor(
+                watchState.anchorAccounted,
+                watchState.anchorCumulative
+              )
+            : makeWatchAnchor(storedToday, watchState.cumulative);
       }
 
       let available = false;
@@ -572,10 +657,19 @@ export const usePedometer = () => {
       // AppState listener below.
       if (!available || !pedometerGranted) return;
 
+      subscribeWatch();
+    };
+
+    const subscribeWatch = () => {
+      if (subscriptionRef.current) {
+        subscriptionRef.current.remove();
+        subscriptionRef.current = null;
+      }
+      lastWatchEventAtRef.current = Date.now();
       subscriptionRef.current = Pedometer.watchStepCount((result) => {
         // watchStepCount reports steps CUMULATIVE since subscription.
         // Readings are serialized through the chain so a rollover or
-        // catch-up can never interleave with a delta application.
+        // reconciliation can never interleave with a watch reading.
         enqueue(() => handleWatchReading(result.steps));
       });
     };
@@ -597,8 +691,20 @@ export const usePedometer = () => {
     // return, and the OS keeps counting meanwhile.
     const pollTimer = stepTracking
       ? setInterval(() => {
-          if (appStateRef.current === 'active') {
-            enqueue(async () => { await catchUpFromSensor(); });
+          if (appStateRef.current !== 'active') return;
+          enqueue(async () => { await catchUpFromSensor(); });
+          // Watchdog: a subscription silent for WATCH_STALE_MS while
+          // foregrounded is presumed dead (Expo Go/iOS can stop
+          // delivering after background cycles). Re-subscribe; the
+          // fresh counter re-anchors on its first reading and the OS
+          // total covers any gap.
+          if (
+            subscriptionRef.current &&
+            Date.now() - lastWatchEventAtRef.current > WATCH_STALE_MS
+          ) {
+            watchAnchorRef.current = null;
+            latestCumulativeRef.current = null;
+            subscribeWatch();
           }
         }, CATCHUP_POLL_MS)
       : null;

@@ -129,7 +129,7 @@ export default function ActivityScreen() {
       description: 'كنز من كنوز الجنة',
       instructions: 'لا حول ولا قوة إلا بالله',
       duration_minutes: 2, difficulty: 'ذكر',
-      image_url: 'https://images.unsplash.com/photo-1507643179173-39db4f9719ae?w=800&q=80'
+      image_url: 'https://images.unsplash.com/photo-1512632578888-169bbbc64f33?w=800&q=80'
     }
   ];
 

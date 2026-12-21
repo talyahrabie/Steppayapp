@@ -510,6 +510,7 @@ const styles = StyleSheet.create({
   trackInfo: {
     flex: 1,
     marginLeft: 12,
+    paddingRight: 8,
   },
   trackTitle: {
     fontSize: 16,
@@ -525,6 +526,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#888888',
     marginRight: 12,
+    flexShrink: 0,
   },
   trackPlayButton: {
     width: 40,

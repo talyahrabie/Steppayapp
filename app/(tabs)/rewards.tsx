@@ -18,6 +18,31 @@ import { trackEvent } from '../../lib/analytics';
 
 const { width } = Dimensions.get('window');
 
+/**
+ * Brand logo with an honest fallback: if the remote logo fails to
+ * load, the circle shows the brand's initial instead of a blank
+ * white disc (four Wikimedia thumb URLs silently 400'd in the
+ * 2026-12-21 phone test).
+ */
+const BrandLogo: React.FC<{ uri: string; title: string }> = ({ uri, title }) => {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <Text style={styles.brandLogoFallback}>
+        {(title.trim().charAt(0) || '?').toUpperCase()}
+      </Text>
+    );
+  }
+  return (
+    <Image
+      source={{ uri }}
+      style={styles.brandLogo}
+      resizeMode="contain"
+      onError={() => setFailed(true)}
+    />
+  );
+};
+
 interface RewardItem {
   id: string;
   title: string;
@@ -69,28 +94,28 @@ export default function RewardsScreen() {
       title: isAr ? 'خصم ٢٠٪ ستاربكس' : '20% Off Starbucks',
       subtitle: isAr ? 'على أي مشروب' : 'Any handcrafted drink',
       image_url: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=800&q=80',
-      brand_logo: 'https://upload.wikimedia.org/wikipedia/en/thumb/d/d3/Starbucks_Corporation_Logo_2011.svg/1200px-Starbucks_Corporation_Logo_2011.svg.png'
+      brand_logo: 'https://en.wikipedia.org/wiki/Special:FilePath/Starbucks_Corporation_Logo_2011.svg?width=200'
     },
     {
       id: 'r3', category: 'donations', cost: 3000,
       title: isAr ? 'إطعام مسكين' : 'Feed a Child',
       subtitle: isAr ? 'تبرع عبر اليونيسيف' : 'Donate via Unicef',
       image_url: 'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?w=800&q=80',
-      brand_logo: 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Unicef_logo.png/600px-Unicef_logo.png'
+      brand_logo: 'https://commons.wikimedia.org/wiki/Special:FilePath/UNICEF_Logo.png?width=200'
     },
     {
       id: 'r4', category: 'giftcards', cost: 10000,
       title: isAr ? 'بطاقة آبل ٢٥$' : '$25 Apple Card',
       subtitle: isAr ? 'للتطبيقات والألعاب' : 'Apps, Games & more',
       image_url: 'https://images.unsplash.com/photo-1556656793-08538906a9f8?w=800&q=80',
-      brand_logo: 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/fa/Apple_logo_black.svg/800px-Apple_logo_black.svg.png'
+      brand_logo: 'https://commons.wikimedia.org/wiki/Special:FilePath/Apple_logo_black.svg?width=200'
     },
     {
       id: 'r5', category: 'discounts', cost: 800,
       title: isAr ? 'وجبة مجانية' : 'Free Burger King Meal',
       subtitle: isAr ? 'عند شراء وجبة أخرى' : 'Buy one get one free',
       image_url: 'https://images.unsplash.com/photo-1571091718767-18b5b1457add?w=800&q=80',
-      brand_logo: 'https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Burger_King_logo_%281999%29.svg/2024px-Burger_King_logo_%281999%29.svg.png'
+      brand_logo: 'https://commons.wikimedia.org/wiki/Special:FilePath/Burger_King_logo_(1999).svg?width=200'
     },
   ];
 
@@ -211,7 +236,7 @@ export default function RewardsScreen() {
                         <View style={styles.imageContainer}>
                             <Image source={{ uri: item.image_url }} style={styles.rewardImage} />
                             <View style={styles.brandLogoBg}>
-                                <Image source={{ uri: item.brand_logo }} style={styles.brandLogo} resizeMode="contain" />
+                                <BrandLogo uri={item.brand_logo} title={item.title} />
                             </View>
                             <View style={styles.costBadge}>
                                 <Text style={styles.costText}>{item.cost}</Text>
@@ -300,6 +325,7 @@ const styles = StyleSheet.create({
   rewardImage: { width: '100%', height: '100%' },
   brandLogoBg: { position: 'absolute', top: 15, left: 15, width: 50, height: 50, borderRadius: 25, backgroundColor: '#FFF', justifyContent: 'center', alignItems: 'center', elevation: 5 },
   brandLogo: { width: 35, height: 35 },
+  brandLogoFallback: { fontSize: 20, fontWeight: '700', color: '#4A90E2' },
   costBadge: { position: 'absolute', bottom: 15, right: 15, backgroundColor: 'rgba(0,0,0,0.7)', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 15, flexDirection: 'row', alignItems: 'center', gap: 5 },
   costText: { color: '#FFF', fontWeight: 'bold', fontSize: 14 },
   cardContent: { padding: 20 },
