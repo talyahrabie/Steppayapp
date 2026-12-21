@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, SafeAreaView, StatusBar,
   TouchableOpacity, Switch, Alert, Share, Linking
@@ -12,6 +12,10 @@ import { useApp } from '../context/AppContext';
 import { supabase } from '../../lib/supabase';
 import { SUPPORT_EMAIL, SHARE_MESSAGE } from '../../lib/config';
 import { fireImmediateNotification } from '../../lib/notifications';
+import {
+  getPedometerDiagnostics,
+  type PedometerDiagnostics,
+} from '../hooks/usePedometer';
 
 interface SettingItem {
   id: string;
@@ -32,6 +36,19 @@ export default function SettingsScreen() {
     toggleDhikrReminders, toggleSoundEnabled, changeLanguage, t, colors, units, setUnits
   } = useApp();
   const isDark = theme === 'dark';
+
+  // Temporary counter diagnostics (2026-12-21 freeze hunt): live
+  // values from the pedometer hook, refreshed every second. Remove
+  // once on-device counter behaviour is proven.
+  const [diag, setDiag] = useState<PedometerDiagnostics | null>(null);
+  useEffect(() => {
+    const tick = () => setDiag(getPedometerDiagnostics());
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const ago = (at: number) =>
+    at === 0 ? '—' : `${Math.max(0, Math.round((Date.now() - at) / 1000))}s`;
 
   // تسجيل الخروج — إنهاء جلسة Supabase؛ بوابة الدخول في _layout تنقل
   // المستخدم تلقائيًا لشاشة تسجيل الدخول عند انتهاء الجلسة.
@@ -290,6 +307,33 @@ export default function SettingsScreen() {
         {renderSection(t('sec_notifications'), notificationSettings)}
         {renderSection(t('sec_appearance'), appearanceSettings)}
         {renderSection(t('sec_other'), otherSettings)}
+
+        {diag && (
+          <View style={styles.section} key="pedometer-diagnostics">
+            <Text style={[styles.sectionTitle, { color: colors.subText, textAlign: language === 'ar' ? 'right' : 'left' }]}>
+              {language === 'ar' ? 'تشخيص العدّاد (مؤقت)' : 'Pedometer diagnostics (temporary)'}
+            </Text>
+            <View style={[styles.sectionContent, { backgroundColor: colors.card, padding: 16 }]}>
+              {[
+                ['Accounted today', String(diag.accountedToday)],
+                ['OS total (last read)', `${diag.lastOsTotal ?? '—'} · ${ago(diag.lastOsReadAt)} ago`],
+                ['Watch cumulative', `${diag.lastCumulative ?? '—'} · event ${ago(diag.lastWatchEventAt)} ago`],
+                ['Watch-implied total', String(diag.lastImpliedTotal ?? '—')],
+                ['Health total', String(diag.lastHealthTotal ?? '—')],
+                ['Accel detected', `${diag.accelDetected} · sample ${ago(diag.lastAccelSampleAt)} ago`],
+                ['Accel-implied total', String(diag.lastAccelImpliedTotal ?? '—')],
+                ['Last reconcile', `${ago(diag.lastReconcileAt)} ago · +${diag.lastNewSteps}`],
+                ['Watch re-subscribes', String(diag.resubscribes)],
+                ['Last error', diag.lastError ?? '—'],
+              ].map(([label, value]) => (
+                <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
+                  <Text style={{ color: colors.subText, fontSize: 13 }}>{label}</Text>
+                  <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600' }}>{value}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
         
         <TouchableOpacity
           style={[styles.logoutButton, { flexDirection: language === 'ar' ? 'row-reverse' : 'row' }]}

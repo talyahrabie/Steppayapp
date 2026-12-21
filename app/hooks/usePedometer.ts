@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Pedometer } from 'expo-sensors';
+import { Accelerometer, Pedometer } from 'expo-sensors';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../../lib/supabase';
 import {
@@ -38,6 +38,12 @@ import {
   recordDaySteps,
   syncDayToSupabase,
 } from '../../lib/stepHistory';
+import {
+  accelImpliedTotal,
+  createAccelDetector,
+  feedAccelSample,
+  type AccelDetectorState,
+} from '../../lib/accelStepDetector';
 
 interface PedometerData {
   /** Steps taken today. */
@@ -57,14 +63,17 @@ const SYNC_INTERVAL_MS = 60_000;
  * day total at least this often. iOS batches `watchStepCount` callbacks
  * with noticeable delay, so without this poll the on-screen counter can
  * lag behind the steps the OS has already recorded; the poll bounds the
- * visible lag to ~15s (watch events usually trigger a reconciliation
+ * visible lag to ~5s (watch events usually trigger a reconciliation
  * sooner). Reconciliation is idempotent (max-merge), so polling can
  * never double-count.
  */
-const CATCHUP_POLL_MS = 15_000;
+const CATCHUP_POLL_MS = 5_000;
 
 /** Minimum spacing between OS-total reads triggered by watch events. */
-const OS_READ_MIN_MS = 3_000;
+const OS_READ_MIN_MS = 2_000;
+
+/** Accelerometer sampling interval for the liveness fallback (20Hz). */
+const ACCEL_INTERVAL_MS = 50;
 
 /**
  * Hard cap on one OS-total read. A hung native call must never block
@@ -162,6 +171,55 @@ function markHealthAsked(): void {
 }
 
 /**
+ * Live pedometer diagnostics (2026-12-21 counter-freeze hunt).
+ * Module-level so Settings can render it without mounting a second
+ * hook instance (a second instance would open its own watch
+ * subscription). Updated by every reconciliation and watch event;
+ * read via getPedometerDiagnostics(). Temporary tooling: remove once
+ * the on-device counter behaviour is proven.
+ */
+export interface PedometerDiagnostics {
+  accountedToday: number;
+  lastOsTotal: number | null;
+  lastOsReadAt: number;
+  lastHealthTotal: number | null;
+  lastImpliedTotal: number | null;
+  lastCumulative: number | null;
+  lastWatchEventAt: number;
+  lastReconcileAt: number;
+  lastNewSteps: number;
+  lastError: string | null;
+  resubscribes: number;
+  /** Accelerometer fallback (v3): credited detected steps this session. */
+  accelDetected: number;
+  /** Accelerometer-implied day total at last reconcile (lead-capped). */
+  lastAccelImpliedTotal: number | null;
+  /** Epoch ms of the last accelerometer sample. */
+  lastAccelSampleAt: number;
+}
+
+const diagnostics: PedometerDiagnostics = {
+  accountedToday: 0,
+  lastOsTotal: null,
+  lastOsReadAt: 0,
+  lastHealthTotal: null,
+  lastImpliedTotal: null,
+  lastCumulative: null,
+  lastWatchEventAt: 0,
+  lastReconcileAt: 0,
+  lastNewSteps: 0,
+  lastError: null,
+  resubscribes: 0,
+  accelDetected: 0,
+  lastAccelImpliedTotal: null,
+  lastAccelSampleAt: 0,
+};
+
+export function getPedometerDiagnostics(): PedometerDiagnostics {
+  return { ...diagnostics };
+}
+
+/**
  * The single step-tracking engine for the app.
  *
  * SOURCE OF TRUTH (see lib/stepEngine.ts): the authoritative day
@@ -228,6 +286,10 @@ export const usePedometer = () => {
   });
 
   const subscriptionRef = useRef<{ remove: () => void } | null>(null);
+  /** Accelerometer liveness fallback (v3): detector + its anchor. */
+  const accelSubRef = useRef<{ remove: () => void } | null>(null);
+  const accelDetectorRef = useRef<AccelDetectorState>(createAccelDetector());
+  const accelAnchorRef = useRef<{ accounted: number; detectedAtAnchor: number } | null>(null);
   /** Latest watch cumulative reading this session (null until first event). */
   const latestCumulativeRef = useRef<number | null>(null);
   /**
@@ -341,7 +403,14 @@ export const usePedometer = () => {
    */
   const fetchHealthTotal = useCallback(async (dateKey: string): Promise<number | null> => {
     if (!healthSyncRef.current || !healthGrantedRef.current) return null;
-    return fetchHealthStepsForDay(dateKey);
+    // Same hard timeout as the OS read: a hung health query must never
+    // block the serialized chain (and with it the counter).
+    return Promise.race([
+      fetchHealthStepsForDay(dateKey),
+      new Promise<null>((resolve) =>
+        setTimeout(() => resolve(null), SENSOR_READ_TIMEOUT_MS)
+      ),
+    ]);
   }, []);
 
   /**
@@ -414,6 +483,8 @@ export const usePedometer = () => {
     currentDateRef.current = today;
     latestCumulativeRef.current = null;
     watchAnchorRef.current = null;
+    accelDetectorRef.current = createAccelDetector();
+    accelAnchorRef.current = null;
     applyTodaySteps(0);
     await closeOutDay(oldDate, oldSteps);
     return true;
@@ -439,6 +510,8 @@ export const usePedometer = () => {
       ]);
       return result ? result.steps : null;
     } catch (error) {
+      diagnostics.lastError =
+        error instanceof Error ? error.message : String(error);
       console.log('Error reading step count:', error);
       return null;
     }
@@ -476,10 +549,42 @@ export const usePedometer = () => {
           );
           implied = todayStepsRef.current;
         }
+        // Accelerometer liveness fallback (v3): an independent sensor
+        // path that cannot stall with CMPedometer. Its implied total
+        // is lead-capped against the best authoritative total, so it
+        // keeps the display moving during an authoritative stall
+        // without ever running away with the day total.
+        const authoritativeCandidates = [osTotal, healthTotal].filter(
+          (v): v is number => v !== null
+        );
+        const authoritativeBest =
+          authoritativeCandidates.length > 0
+            ? Math.max(...authoritativeCandidates)
+            : null;
+        const accelAnchor = accelAnchorRef.current;
+        const accelImplied = accelImpliedTotal(
+          accelAnchor ? accelAnchor.accounted : null,
+          accelAnchor
+            ? accelDetectorRef.current.steps - accelAnchor.detectedAtAnchor
+            : 0,
+          authoritativeBest
+        );
         const { todayTotal, newSteps } = mergeDailyTotals(
           todayStepsRef.current,
-          [osTotal, healthTotal, implied]
+          [osTotal, healthTotal, implied, accelImplied]
         );
+        diagnostics.accountedToday = todayTotal;
+        diagnostics.lastReconcileAt = Date.now();
+        diagnostics.lastNewSteps = newSteps;
+        diagnostics.lastImpliedTotal = implied;
+        diagnostics.lastCumulative = cumulative;
+        diagnostics.accelDetected = accelDetectorRef.current.steps;
+        diagnostics.lastAccelImpliedTotal = accelImplied;
+        if (readOs) {
+          diagnostics.lastOsTotal = osTotal;
+          diagnostics.lastOsReadAt = Date.now();
+          diagnostics.lastHealthTotal = healthTotal;
+        }
         if (newSteps > 0) {
           addStepsRef.current(newSteps);
           applyTodaySteps(todayTotal);
@@ -488,13 +593,24 @@ export const usePedometer = () => {
         // An authoritative total at or beyond the implied total is
         // the freshest truth: re-anchor so the implied total restarts
         // from it (absorbs steps walked while the app was dead).
-        const authoritativeBest = Math.max(osTotal ?? -1, healthTotal ?? -1);
         if (
           cumulative !== null &&
-          authoritativeBest >= 0 &&
+          authoritativeBest !== null &&
           authoritativeBest >= (implied ?? -1)
         ) {
           watchAnchorRef.current = makeWatchAnchor(todayTotal, cumulative);
+        }
+        // Same for the accelerometer fallback: once an authoritative
+        // total catches up to (or past) the accel-implied total, the
+        // detector restarts from the freshest truth.
+        if (
+          authoritativeBest !== null &&
+          authoritativeBest >= (accelImplied ?? -1)
+        ) {
+          accelAnchorRef.current = {
+            accounted: todayTotal,
+            detectedAtAnchor: accelDetectorRef.current.steps,
+          };
         }
         if (cumulative !== null) {
           persistWatchState(
@@ -504,6 +620,8 @@ export const usePedometer = () => {
           );
         }
       } catch (error) {
+        diagnostics.lastError =
+          error instanceof Error ? error.message : String(error);
         console.log('Error reconciling step counts:', error);
       }
     },
@@ -521,6 +639,8 @@ export const usePedometer = () => {
     async (cumulative: number) => {
       lastWatchEventAtRef.current = Date.now();
       latestCumulativeRef.current = cumulative;
+      diagnostics.lastWatchEventAt = Date.now();
+      diagnostics.lastCumulative = cumulative;
       const rolled = await ensureCurrentDay();
       if (rolled) {
         // Seed the new day from the OS total before reconciling.
@@ -658,6 +778,7 @@ export const usePedometer = () => {
       if (!available || !pedometerGranted) return;
 
       subscribeWatch();
+      subscribeAccel();
     };
 
     const subscribeWatch = () => {
@@ -674,6 +795,47 @@ export const usePedometer = () => {
       });
     };
 
+    // Accelerometer liveness fallback (v3): foreground-only sampling
+    // feeding the pure detector; every credited detected step triggers
+    // a cheap implied-only reconciliation so the display moves with
+    // the walk even if both CMPedometer sources stall.
+    const subscribeAccel = () => {
+      if (accelSubRef.current) return;
+      try {
+        Accelerometer.setUpdateInterval(ACCEL_INTERVAL_MS);
+        accelSubRef.current = Accelerometer.addListener((sample) => {
+          const detector = accelDetectorRef.current;
+          const before = detector.steps;
+          feedAccelSample(detector, {
+            x: sample.x,
+            y: sample.y,
+            z: sample.z,
+            t: Date.now(),
+          });
+          diagnostics.lastAccelSampleAt = Date.now();
+          if (!accelAnchorRef.current) {
+            accelAnchorRef.current = {
+              accounted: todayStepsRef.current,
+              detectedAtAnchor: detector.steps,
+            };
+          }
+          if (detector.steps !== before) {
+            diagnostics.accelDetected = detector.steps;
+            enqueue(async () => { await reconcile(false); });
+          }
+        });
+      } catch (e) {
+        console.log('Accelerometer unavailable:', e);
+      }
+    };
+
+    const stopAccel = () => {
+      if (accelSubRef.current) {
+        accelSubRef.current.remove();
+        accelSubRef.current = null;
+      }
+    };
+
     init();
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
@@ -682,6 +844,11 @@ export const usePedometer = () => {
         // Foreground: explicit rollover check + OS reconciliation,
         // serialized with any in-flight watch readings.
         enqueue(async () => { await catchUpFromSensor(); });
+        subscribeAccel();
+      } else if (nextState !== 'active') {
+        // Background: stop accelerometer sampling (battery); the OS
+        // keeps counting and the foreground catch-up reconciles.
+        stopAccel();
       }
     });
 
@@ -702,6 +869,7 @@ export const usePedometer = () => {
             subscriptionRef.current &&
             Date.now() - lastWatchEventAtRef.current > WATCH_STALE_MS
           ) {
+            diagnostics.resubscribes += 1;
             watchAnchorRef.current = null;
             latestCumulativeRef.current = null;
             subscribeWatch();
@@ -718,6 +886,7 @@ export const usePedometer = () => {
         subscriptionRef.current.remove();
         subscriptionRef.current = null;
       }
+      stopAccel();
       syncNow(true);
     };
     // Re-run when the Settings toggles flip so tracking truly
