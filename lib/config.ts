@@ -99,7 +99,7 @@ export const SHARE_MESSAGE =
  * 2026-12-21 after a stale-bundle test round). Bump on each test
  * push; remove before store submission.
  */
-export const BUILD_STAMP = 'Test build 2026-12-21 · settings-stack-v3';
+export const BUILD_STAMP = 'Test build 2026-12-21 · master-v1';
 
 /** Format a Date as a local `YYYY-MM-DD` key (used for daily step records). */
 export const toDateKey = (date: Date): string => {
