@@ -15,8 +15,7 @@
       "bundleIdentifier": "com.rabee.steppay",
       "infoPlist": {
         "NSMotionUsageDescription": "StePPay counts your steps to turn them into points and rewards. / يعدّ StePPay خطواتك لتحويلها إلى نقاط ومكافآت.",
-        "NSPhotoLibraryUsageDescription": "StePPay needs access to your photos to set your profile picture. / يحتاج StePPay إلى الوصول لصورك لتعيين صورتك الشخصية.",
-        "NSCameraUsageDescription": "StePPay needs camera access to take a profile picture. / يحتاج StePPay إلى الكاميرا لالتقاط صورة شخصية."
+        "NSPhotoLibraryUsageDescription": "StePPay needs access to your photos to set your profile picture. / يحتاج StePPay إلى الوصول لصورك لتعيين صورتك الشخصية."
       }
     },
     "android": {
@@ -58,7 +57,8 @@
         "expo-image-picker",
         {
           "photosPermission": "StePPay needs access to your photos to set your profile picture. / يحتاج StePPay إلى الوصول لصورك لتعيين صورتك الشخصية.",
-          "cameraPermission": "StePPay needs camera access to take a profile picture. / يحتاج StePPay إلى الكاميرا لالتقاط صورة شخصية."
+          "cameraPermission": false,
+          "microphonePermission": false
         }
       ],
       "react-native-health-connect",
@@ -81,7 +81,11 @@
       "typedRoutes": true
     },
     "extra": {
-      "router": {}
-    }
+      "router": {},
+      "eas": {
+        "projectId": "69f53682-4170-49af-b48f-5815ac4705a3"
+      }
+    },
+    "owner": "ahmed80"
   }
 }
