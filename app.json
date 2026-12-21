@@ -28,10 +28,7 @@
       "permissions": [
         "android.permission.ACTIVITY_RECOGNITION",
         "android.permission.health.READ_STEPS",
-        "android.permission.INTERNET",
-        "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.CAMERA"
+        "android.permission.INTERNET"
       ]
     },
     "web": {
@@ -84,11 +81,7 @@
       "typedRoutes": true
     },
     "extra": {
-      "router": {},
-      "eas": {
-        "projectId": "ac712417-20af-49b3-a70b-44d6ef64df01"
-      }
-    },
-    "owner": "jasminyasser2026"
+      "router": {}
+    }
   }
 }
