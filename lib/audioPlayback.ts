@@ -22,6 +22,10 @@ export interface AudioPlaybackStatus {
   playing: boolean;
   isBuffering: boolean;
   didJustFinish: boolean;
+  /** Playback position in seconds (0 until loaded). */
+  currentTime: number;
+  /** Track duration in seconds (0 until loaded/known). */
+  duration: number;
   /** Playback error message reported by the player, or null. */
   error: string | null;
 }
@@ -32,6 +36,10 @@ export type AudioStatusListener = (status: AudioPlaybackStatus) => void;
 export interface TrackPlayer {
   play(): void;
   pause(): void;
+  /** Seek to a position in seconds (restart-after-finish, scrubbing). */
+  seekTo(seconds: number): void;
+  /** Publish lock-screen / Now Playing metadata for this track. */
+  setLockScreenMetadata(title: string, artist: string): void;
   /** Stop playback and release the native player. Safe to call twice. */
   dispose(): void;
 }
@@ -72,12 +80,32 @@ export async function configureAudioSession(): Promise<boolean> {
       playsInSilentMode: true,
       shouldPlayInBackground: true,
       allowsRecording: false,
+      // Own the audio session: other apps' audio pauses instead of
+      // mixing, and background playback survives (2026-12-21 audit).
+      interruptionMode: 'doNotMix',
     });
     return true;
   } catch (e) {
     console.log('Audio session setup failed:', e);
     return false;
   }
+}
+
+/**
+ * Exclusive playback registry (2026-12-21, Ahmed's overlap report):
+ * exactly ONE track player may exist app-wide. Creating a player
+ * pauses and releases the previous one FIRST — across screens too
+ * (Media vs Activity) — so two sounds can never overlap, even when
+ * a screen's own cleanup is racing a tap.
+ */
+let activePlayer: TrackPlayer | null = null;
+
+export function stopActivePlayer(): void {
+  if (!activePlayer) return;
+  const prev = activePlayer;
+  activePlayer = null;
+  try { prev.pause(); } catch { /* releasing below is what matters */ }
+  prev.dispose();
 }
 
 /**
@@ -92,6 +120,8 @@ export function createTrackPlayer(
 ): TrackPlayer | null {
   const mod = loadExpoAudio();
   if (!mod) return null;
+  // Silence whatever is playing before the new player exists.
+  stopActivePlayer();
   let player: ExpoAudioPlayer;
   try {
     player = mod.createAudioPlayer({ uri });
@@ -106,13 +136,19 @@ export function createTrackPlayer(
           playing: status.playing,
           isBuffering: status.isBuffering,
           didJustFinish: status.didJustFinish,
+          currentTime: status.currentTime ?? 0,
+          duration: status.duration ?? 0,
           error: status.error,
         });
       })
     : null;
   let disposed = false;
-  return {
+  const handle: TrackPlayer = {
     play() {
+      // Re-assert exclusivity at play time too: a player created
+      // earlier must never sound over a newer one.
+      if (activePlayer && activePlayer !== handle) stopActivePlayer();
+      activePlayer = handle;
       try {
         player.play();
       } catch (e) {
@@ -126,9 +162,35 @@ export function createTrackPlayer(
         console.log('Audio pause failed:', e);
       }
     },
+    seekTo(seconds: number) {
+      try {
+        void player.seekTo(Math.max(0, seconds));
+      } catch (e) {
+        console.log('Audio seek failed:', e);
+      }
+    },
+    setLockScreenMetadata(title: string, artist: string) {
+      try {
+        const p = player as unknown as {
+          setActiveForLockScreen?: (
+            active: boolean,
+            metadata?: { title?: string; artist?: string }
+          ) => void;
+        };
+        p.setActiveForLockScreen?.(true, { title, artist });
+      } catch (e) {
+        console.log('Lock screen metadata failed:', e);
+      }
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
+      if (activePlayer === handle) activePlayer = null;
+      try {
+        player.pause();
+      } catch {
+        // Already paused/released — removal below is what matters.
+      }
       try {
         subscription?.remove();
       } catch {
@@ -141,4 +203,6 @@ export function createTrackPlayer(
       }
     },
   };
+  activePlayer = handle;
+  return handle;
 }

@@ -9,14 +9,18 @@ import {
   StatusBar
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
 import StepCounter from '../components/StepCounter';
 import PointsDisplay from '../components/PointsDisplay';
 import FeatureCard from '../components/FeatureCard';
-import DhikrReminder from '../components/DhikrReminder';
+import DhikrReminder, { loadAzkarProgress, type AzkarProgress } from '../components/DhikrReminder';
 import { usePedometer } from '../hooks/usePedometer';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Linking } from 'react-native';
 import { useApp } from '../context/AppContext';
+import { todayKey } from '../../lib/config';
+import { formatDate } from '../../lib/format';
 import { DAILY_STEP_GOAL } from '../../lib/config';
 import { supabase } from '../../lib/supabase';
 import { getMergedHistoryRange, DayRecord } from '../../lib/stepHistory';
@@ -27,25 +31,63 @@ export default function HomeScreen() {
   // AppContext (points/XP), persists today's total and syncs to Supabase.
   // Home previously ran its own duplicate pedometer + 3-second polling and
   // never wrote anything to the shared state — that is all gone now.
-  const { steps, points, calories, isPedometerAvailable } = usePedometer();
-  const { stepTracking, colors, theme, t, units, toggleTheme } = useApp();
+  const {
+    steps,
+    calories,
+    isAvailable,
+    permissionState,
+    lastEventAt,
+    historyVersion,
+  } = usePedometer();
+  const { pointsEarnedToday } = useApp();
+  const { stepTracking, colors, theme, t, units, toggleTheme, language } = useApp();
+  const isAr = language === 'ar';
   const [showDhikr, setShowDhikr] = useState(false);
+  const [azkar, setAzkar] = useState<AzkarProgress | null>(null);
   const [weekRecords, setWeekRecords] = useState<DayRecord[]>([]);
+  const [, setNowTick] = useState(0);
 
   const dailyGoal = DAILY_STEP_GOAL;
 
+  // Honest live indicator (2026-12-21 audit): a denied motion
+  // permission or a silent sensor must never read as "Live".
+  const sensorStale =
+    lastEventAt > 0 && Date.now() - lastEventAt > 120_000;
   const trackingKind = !stepTracking
     ? 'paused'
-    : isPedometerAvailable
-      ? 'live'
-      : 'none';
+    : permissionState === 'denied'
+      ? 'denied'
+      : !isAvailable
+        ? 'none'
+        : sensorStale
+          ? 'stale'
+          : 'live';
 
   const trackingStatus =
     trackingKind === 'paused'
       ? t('home_paused')
-      : trackingKind === 'live'
-        ? t('home_live_tracking')
-        : t('home_no_sensor');
+      : trackingKind === 'denied'
+        ? t('home_permission_needed')
+        : trackingKind === 'stale'
+          ? t('home_sensor_waiting')
+          : trackingKind === 'live'
+            ? t('home_live_tracking')
+            : t('home_no_sensor');
+
+  const pillColor =
+    trackingKind === 'live'
+      ? '#4CAF50'
+      : trackingKind === 'paused'
+        ? '#FFA726'
+        : trackingKind === 'denied' || trackingKind === 'stale'
+          ? '#FF9800'
+          : '#9E9E9E';
+
+  // Re-render every 30s so the stale transition shows without input.
+  useEffect(() => {
+    const id = setInterval(() => setNowTick((n) => n + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   // Weekly strip: last 7 days (merged local + cloud, same source as
   // History), counting the days that reached the daily goal.
@@ -66,22 +108,39 @@ export default function HomeScreen() {
     }, [loadWeek])
   );
 
-  // Refresh the strip the moment today's goal is crossed while on Home.
+  // Refresh the strip when today's goal is crossed and whenever a
+  // history write lands (historyVersion) — the old fire-and-forget
+  // read could miss today's dot until re-entry.
   const goalReachedToday = steps >= dailyGoal;
   useEffect(() => {
-    if (goalReachedToday) loadWeek();
-  }, [goalReachedToday, loadWeek]);
+    loadWeek();
+  }, [goalReachedToday, historyVersion, loadWeek]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadAzkarProgress().then(setAzkar).catch(() => {});
+    }, [])
+  );
+
+  // Notification deep link: dhikr reminders route here with
+  // ?azkar=1 so the tap opens today's azkar directly.
+  const searchParams = useLocalSearchParams<{ azkar?: string }>();
+  useEffect(() => {
+    if (searchParams.azkar === '1') setShowDhikr(true);
+  }, [searchParams.azkar]);
 
   const goalDays = weekRecords.filter((r) => r.steps >= dailyGoal).length;
 
   const handleNotifications = () => {
     // Notifications now live inside Settings (the standalone
-    // notifications screen has been removed).
-    router.push('/(tabs)/settings');
+    // notifications screen has been removed). navigate, never push:
+    // push to a tab route remounts the tab navigator at Home
+    // (2026-12-21 device bug — Profile rows landed on Home).
+    router.push('/settings');
   };
 
   const handleProfile = () => {
-    router.push('/(tabs)/profile');
+    router.navigate('/(tabs)/profile');
   };
 
   return (
@@ -90,8 +149,8 @@ export default function HomeScreen() {
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
 
         {/* Header: اللوجو عاد من جديد */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={handleProfile}>
+        <View style={[styles.header, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
+          <TouchableOpacity onPress={handleProfile} accessibilityLabel={t('nav_profile')}>
             <Ionicons name="person-circle-outline" size={32} color={colors.text} />
           </TouchableOpacity>
 
@@ -104,11 +163,11 @@ export default function HomeScreen() {
              </Text>
           </View>
 
-          <View style={styles.headerActions}>
-            <TouchableOpacity onPress={toggleTheme} style={styles.headerAction}>
+          <View style={[styles.headerActions, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
+            <TouchableOpacity onPress={toggleTheme} style={styles.headerAction} accessibilityLabel={t('dark_mode')}>
               <Ionicons name={theme === 'dark' ? 'sunny' : 'moon'} size={24} color={colors.text} />
             </TouchableOpacity>
-            <TouchableOpacity onPress={handleNotifications} style={styles.headerAction}>
+            <TouchableOpacity onPress={handleNotifications} style={styles.headerAction} accessibilityLabel={t('sec_notifications')}>
               <Ionicons name="notifications-outline" size={26} color={colors.text} />
             </TouchableOpacity>
           </View>
@@ -118,12 +177,17 @@ export default function HomeScreen() {
         <View style={styles.mainFocusContainer}>
           <StepCounter steps={steps} goal={dailyGoal} size={260} />
 
-          <View style={styles.liveIndicator}>
-             <View style={[styles.dot, {backgroundColor: trackingKind === 'live' ? '#4CAF50' : trackingKind === 'paused' ? '#FFA726' : '#FF5252'}]} />
-             <Text style={styles.liveText}>
+          <TouchableOpacity
+            style={[styles.liveIndicator, { backgroundColor: `${pillColor}1A` }]}
+            disabled={trackingKind !== 'denied'}
+            onPress={() => Linking.openSettings().catch(() => {})}
+            accessibilityLabel={trackingStatus}
+          >
+             <View style={[styles.dot, { backgroundColor: pillColor }]} />
+             <Text style={[styles.liveText, { color: colors.text }]}>
                {trackingStatus}
              </Text>
-          </View>
+          </TouchableOpacity>
 
           {/* Weekly goal strip */}
           <View style={[styles.weeklyStrip, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -133,17 +197,27 @@ export default function HomeScreen() {
                 {`${goalDays} ${t('home_of_7_goal_days')}`}
               </Text>
             </View>
-            <View style={styles.weeklyDots}>
+            <View style={[styles.weeklyDots, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
               {Array.from({ length: 7 }, (_, i) => {
-                const reached = (weekRecords[i]?.steps ?? 0) >= dailyGoal;
+                const record = weekRecords[i];
+                const reached = (record?.steps ?? 0) >= dailyGoal;
+                const label = record
+                  ? formatDate(new Date(`${record.date}T12:00:00`), language, {
+                      weekday: 'narrow',
+                    })
+                  : '';
                 return (
-                  <View
-                    key={weekRecords[i]?.date ?? `day-${i}`}
-                    style={[
-                      styles.weekDot,
-                      { backgroundColor: reached ? '#4CAF50' : colors.border },
-                    ]}
-                  />
+                  <View key={record?.date ?? `day-${i}`} style={styles.weekDay}>
+                    <View
+                      style={[
+                        styles.weekDot,
+                        { backgroundColor: reached ? '#4CAF50' : colors.border },
+                      ]}
+                    />
+                    <Text style={[styles.weekDayLabel, { color: colors.subText }]}>
+                      {label}
+                    </Text>
+                  </View>
                 );
               })}
             </View>
@@ -152,7 +226,7 @@ export default function HomeScreen() {
 
         {/* قسم النقاط */}
         <View style={styles.pointsSection}>
-           <PointsDisplay points={points} label={t('home_points_earned')} size="large" />
+           <PointsDisplay points={pointsEarnedToday} label={t('home_points_earned')} size="large" />
         </View>
 
         {/* الكروت */}
@@ -172,7 +246,7 @@ export default function HomeScreen() {
             icon="gift"
             colors={['#4CAF50', '#388E3C']}
             rightIcon="chevron-forward"
-            onPress={() => router.push('/(tabs)/rewards')}
+            onPress={() => router.navigate('/(tabs)/rewards')}
           />
 
           <FeatureCard
@@ -186,7 +260,15 @@ export default function HomeScreen() {
 
           <FeatureCard
             title={t('home_daily_dhikr')}
-            description={t('home_dhikr_desc')}
+            description={
+              azkar?.completed
+                ? t('dhikr_done')
+                : azkar && azkar.doneCount > 0
+                  ? t('home_azkar_progress')
+                      .replace('{done}', String(azkar.doneCount))
+                      .replace('{total}', String(azkar.total))
+                  : t('home_dhikr_desc')
+            }
             icon="book"
             colors={['#26A69A', '#00897B']}
             rightIcon="chevron-forward"
@@ -199,8 +281,14 @@ export default function HomeScreen() {
 
       <DhikrReminder
         visible={showDhikr}
-        onDismiss={() => setShowDhikr(false)}
-        onComplete={() => setShowDhikr(false)}
+        onDismiss={() => {
+          setShowDhikr(false);
+          loadAzkarProgress().then(setAzkar).catch(() => {});
+        }}
+        onComplete={() => {
+          loadAzkarProgress().then(setAzkar).catch(() => {});
+          setShowDhikr(false);
+        }}
       />
     </SafeAreaView>
   );
@@ -277,6 +365,14 @@ const styles = StyleSheet.create({
   },
   weeklyLabel: { fontSize: 13, fontWeight: '700' },
   weeklyCount: { fontSize: 12, fontWeight: '500' },
+  weekDay: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  weekDayLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
   weeklyDots: {
     flexDirection: 'row',
     justifyContent: 'space-between'

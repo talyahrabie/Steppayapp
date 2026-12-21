@@ -20,13 +20,27 @@ jest.mock('../supabase', () => ({
 }));
 
 const mockUpsert = jest.fn();
+const mockMaybeSingle = jest.fn();
 const USER_ID = 'user-123';
 
 beforeEach(async () => {
   jest.clearAllMocks();
   await AsyncStorage.clear();
-  (supabase.from as jest.Mock).mockReturnValue({ upsert: mockUpsert });
+  // syncDayToSupabase max-merges against the existing remote row via
+  // select().eq().eq().maybeSingle() before upserting.
+  const selectChain: {
+    eq: jest.Mock;
+    maybeSingle: jest.Mock;
+  } = {
+    eq: jest.fn(() => selectChain),
+    maybeSingle: mockMaybeSingle,
+  };
+  (supabase.from as jest.Mock).mockReturnValue({
+    upsert: mockUpsert,
+    select: jest.fn(() => selectChain),
+  });
   mockUpsert.mockResolvedValue({ error: null });
+  mockMaybeSingle.mockResolvedValue({ data: null });
 });
 
 describe('syncDayToSupabase pending queue', () => {

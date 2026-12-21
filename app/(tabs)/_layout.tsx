@@ -10,13 +10,19 @@ const asIconColor = (color: unknown): string | undefined =>
 
 export default function TabLayout() {
   // استدعاء دالة الترجمة t مع الألوان
-  const { colors, t } = useApp();
+  const { colors, t, language } = useApp();
+  // Arabic tab order mirrors (Home on the right) — 2026-12-21 audit.
+  const isAr = language === 'ar';
   
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
+        tabBarStyle: {
+          backgroundColor: colors.card,
+          borderTopColor: colors.border,
+          flexDirection: isAr ? 'row-reverse' : 'row',
+        },
         tabBarActiveTintColor: colors.icon,
         tabBarInactiveTintColor: colors.subText,
       }}
@@ -49,7 +55,6 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size, focused }) => <Ionicons name={focused ? 'person' : 'person-outline'} size={size} color={asIconColor(color)} />,
         }}
       />
-      <Tabs.Screen name="settings" options={{ href: null }} />
     </Tabs>
   );
 }

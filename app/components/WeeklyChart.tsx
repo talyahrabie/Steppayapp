@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useApp } from '../context/AppContext';
 
 interface DayData {
   day: string;
@@ -13,11 +14,15 @@ interface WeeklyChartProps {
 }
 
 const WeeklyChart: React.FC<WeeklyChartProps> = ({ data, goal }) => {
+  const { colors, t, language } = useApp();
+  const isAr = language === 'ar';
   const maxSteps = Math.max(...data.map((d) => d.steps), goal);
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Weekly Activity</Text>
+    <View style={[styles.container, { backgroundColor: colors.card }]}>
+      <Text style={[styles.title, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>
+        {t('weekly_activity')}
+      </Text>
       
       <View style={styles.chartContainer}>
         {/* Goal line */}
@@ -27,11 +32,13 @@ const WeeklyChart: React.FC<WeeklyChartProps> = ({ data, goal }) => {
             { bottom: `${(goal / maxSteps) * 100}%` },
           ]}
         >
-          <Text style={styles.goalText}>{(goal / 1000).toFixed(0)}k goal</Text>
+          <Text style={[styles.goalText, { color: colors.icon }]}>
+            {(goal / 1000).toFixed(0)}k {t('goal_suffix')}
+          </Text>
         </View>
 
         {/* Bars */}
-        <View style={styles.barsContainer}>
+        <View style={[styles.barsContainer, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
           {data.map((item, index) => {
             const height = (item.steps / maxSteps) * 100;
             const isGoalReached = item.steps >= goal;
@@ -39,7 +46,7 @@ const WeeklyChart: React.FC<WeeklyChartProps> = ({ data, goal }) => {
 
             return (
               <View key={index} style={styles.barWrapper}>
-                <View style={styles.barContainer}>
+                <View style={[styles.barContainer, { backgroundColor: colors.border }]}>
                   {isGoalReached ? (
                     <LinearGradient
                       colors={['#4CAF50', '#388E3C']}
@@ -49,16 +56,21 @@ const WeeklyChart: React.FC<WeeklyChartProps> = ({ data, goal }) => {
                     <View
                       style={[
                         styles.bar,
-                        styles.barIncomplete,
-                        { height: `${height}%` },
+                        { height: `${height}%`, backgroundColor: colors.subText, opacity: 0.45 },
                       ]}
                     />
                   )}
                 </View>
-                <Text style={[styles.dayLabel, isToday && styles.dayLabelToday]}>
+                <Text
+                  style={[
+                    styles.dayLabel,
+                    { color: colors.subText },
+                    isToday && { color: colors.icon, fontWeight: '700' },
+                  ]}
+                >
                   {item.day}
                 </Text>
-                <Text style={styles.stepsLabel}>
+                <Text style={[styles.stepsLabel, { color: colors.subText }]}>
                   {(item.steps / 1000).toFixed(1)}k
                 </Text>
               </View>
@@ -68,14 +80,14 @@ const WeeklyChart: React.FC<WeeklyChartProps> = ({ data, goal }) => {
       </View>
 
       {/* Legend */}
-      <View style={styles.legend}>
-        <View style={styles.legendItem}>
+      <View style={[styles.legend, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
+        <View style={[styles.legendItem, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
           <View style={[styles.legendDot, { backgroundColor: '#4CAF50' }]} />
-          <Text style={styles.legendText}>Goal reached</Text>
+          <Text style={[styles.legendText, { color: colors.subText }]}>{t('goal_reached_label')}</Text>
         </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: '#E0E0E0' }]} />
-          <Text style={styles.legendText}>In progress</Text>
+        <View style={[styles.legendItem, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
+          <View style={[styles.legendDot, { backgroundColor: colors.subText, opacity: 0.45 }]} />
+          <Text style={[styles.legendText, { color: colors.subText }]}>{t('in_progress_label')}</Text>
         </View>
       </View>
     </View>

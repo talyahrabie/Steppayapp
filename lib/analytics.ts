@@ -28,6 +28,9 @@ export type AnalyticsEventName =
   | 'session_start'
   | 'steps_goal_reached'
   | 'reward_redeemed'
+  | 'perk_redeemed'
+  | 'brand_vote'
+  | 'support_request_sent'
   | 'media_played'
   | 'health_sync_enabled';
 
@@ -36,6 +39,10 @@ export type AnalyticsProps = Record<string, string | number | boolean | null>;
 export interface QueuedEvent {
   event: AnalyticsEventName;
   props: AnalyticsProps;
+  /** User id at EVENT time (not flush time) — 2026-12-21 audit. */
+  userId: string | null;
+  /** ISO timestamp when the event occurred. */
+  at: string;
 }
 
 /** Flush automatically once this many events are queued. */
@@ -65,6 +72,8 @@ export function sanitizeProps(props?: Record<string, unknown> | null): Analytics
   const clean: AnalyticsProps = {};
   for (const [key, value] of Object.entries(props)) {
     if (PII_PROP_KEYS.has(key.toLowerCase())) continue;
+    // Value-level PII guard: email-shaped strings never leave the device.
+    if (typeof value === 'string' && /[^\s@]+@[^\s@]+\.[^\s@]+/.test(value)) continue;
     if (
       typeof value === 'string' ||
       typeof value === 'number' ||
@@ -82,7 +91,11 @@ export function buildEventRows(
   events: QueuedEvent[],
   userId: string | null
 ): { user_id: string | null; event: string; props: AnalyticsProps }[] {
-  return events.map((e) => ({ user_id: userId, event: e.event, props: e.props }));
+  return events.map((e) => ({
+    user_id: e.userId ?? userId,
+    event: e.event,
+    props: { ...e.props, client_ts: e.at },
+  }));
 }
 
 let queue: QueuedEvent[] = [];
@@ -108,7 +121,12 @@ export function trackEvent(
   props?: Record<string, unknown>
 ): void {
   try {
-    queue.push({ event, props: sanitizeProps(props) });
+    queue.push({
+      event,
+      props: sanitizeProps(props),
+      userId: currentUserId,
+      at: new Date().toISOString(),
+    });
     if (queue.length >= ANALYTICS_FLUSH_THRESHOLD) {
       void flushAnalytics();
     }

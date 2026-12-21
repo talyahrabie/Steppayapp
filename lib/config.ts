@@ -93,6 +93,14 @@ export const SUPPORT_EMAIL = 'Steppay26@gmail.com';
 export const SHARE_MESSAGE =
   'امشِ واربح مع StePPay — حوّل خطواتك اليومية إلى نقاط ومكافآت';
 
+/**
+ * Visible test-build stamp shown in the Settings footer so the owner
+ * can tell at a glance which bundle the phone is running (added
+ * 2026-12-21 after a stale-bundle test round). Bump on each test
+ * push; remove before store submission.
+ */
+export const BUILD_STAMP = 'Test build 2026-12-21 · settings-stack-v3';
+
 /** Format a Date as a local `YYYY-MM-DD` key (used for daily step records). */
 export const toDateKey = (date: Date): string => {
   const year = date.getFullYear();

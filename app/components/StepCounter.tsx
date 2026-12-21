@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Animated, Dimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
+import { useApp } from '../context/AppContext';
 
 interface StepCounterProps {
   steps: number;
@@ -13,11 +14,17 @@ interface StepCounterProps {
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 const StepCounter: React.FC<StepCounterProps> = ({ steps, goal, size = 220 }) => {
+  const { colors, t, language } = useApp();
   const animatedValue = useRef(new Animated.Value(0)).current;
   const progress = Math.min(steps / goal, 1);
   const radius = (size - 30) / 2;
   const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference * (1 - progress);
+  // The ring actually animates now (2026-12-21 audit: the animated
+  // value was computed but never bound to the circle).
+  const strokeDashoffset = animatedValue.interpolate({
+    inputRange: [0, 1],
+    outputRange: [circumference, 0],
+  });
 
   useEffect(() => {
     Animated.spring(animatedValue, {
@@ -52,13 +59,13 @@ const StepCounter: React.FC<StepCounterProps> = ({ steps, goal, size = 220 }) =>
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke="rgba(255,255,255,0.2)"
+          stroke={colors.border}
           strokeWidth={12}
           fill="none"
         />
         
         {/* Progress circle */}
-        <Circle
+        <AnimatedCircle
           cx={size / 2}
           cy={size / 2}
           r={radius}
@@ -80,7 +87,10 @@ const StepCounter: React.FC<StepCounterProps> = ({ steps, goal, size = 220 }) =>
       >
         <Ionicons name="walk" size={28} color="rgba(255,255,255,0.9)" style={styles.icon} />
         <Text style={styles.stepsText}>{formatNumber(steps)}</Text>
-        <Text style={styles.labelText}>Steps Today</Text>
+        <Text style={styles.labelText}>{t('steps_today')}</Text>
+        <Text style={styles.goalText}>
+          {formatNumber(steps)} / {formatNumber(goal)}
+        </Text>
         
         {/* Running person indicator */}
         <View style={styles.runnerContainer}>
@@ -122,6 +132,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#FFFFFF',
     letterSpacing: 1,
+  },
+  goalText: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.75)',
+    fontWeight: '600',
+    marginTop: 2,
   },
   labelText: {
     fontSize: 14,

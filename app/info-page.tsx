@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, SafeAreaView, TouchableOpacity, Image, Share, Linking, Alert } from 'react-native';
+import { View, Text, StyleSheet, SafeAreaView, TouchableOpacity, Image, Share, Linking, Alert, StatusBar, ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as StoreReview from 'expo-store-review';
@@ -13,13 +13,17 @@ import { SUPPORT_EMAIL, SHARE_MESSAGE } from '../lib/config';
  * ~/workspace/steppay-review/media-sources-v1.md.
  */
 const MEDIA_CREDITS: string[] = [
-  '"New Start!" by PIKASONIC, licensed under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0). Source: Wikimedia Commons.',
-  '"Miss You" by PIKASONIC, licensed under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0). Source: Wikimedia Commons.',
+  '"Born Of The Sky", "Starfire", "Origami", "In This Moment", "Penumbra" — Music by Scott Buckley (www.scottbuckley.com.au), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0).',
   '"Speed Energy" by WinnieTheMoog, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0). Source: Wikimedia Commons.',
   '"Game Mode" by WinnieTheMoog, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0). Source: Wikimedia Commons.',
   '"Clap Along With Me" by Sascha Ende, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0). Source: Wikimedia Commons.',
   '"Oceanwavescrushing" by Luftrum (freesound.org/people/Luftrum/sounds/48412), licensed under CC BY 3.0 (creativecommons.org/licenses/by/3.0).',
   'Quran audio: Islamic Network / AlQuran Cloud',
+  '"Dance of the Electronic Fairies" by Alexander Nakarada, CC0 (public domain). Source: Wikimedia Commons.',
+  '"Forest Evening Ambience" — CC0 (public domain). Source: Wikimedia Commons.',
+  '"Rainforest Rain" — CC0 (public domain). Source: archive.org (relaxingrainsounds).',
+  '"Rain in the Woods" by Robert E. A. Harvey, licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0). Source: Wikimedia Commons.',
+  'Morning & Evening Azkar recitations — public domain recordings via archive.org.',
 ];
 
 export default function InfoPage() {
@@ -44,7 +48,9 @@ export default function InfoPage() {
   };
 
   const handleSupport = () => {
-    Linking.openURL('mailto:' + SUPPORT_EMAIL);
+    Linking.openURL('mailto:' + SUPPORT_EMAIL).catch(() => {
+      Alert.alert(t('support'), SUPPORT_EMAIL);
+    });
   };
 
   const renderLinkRow = (
@@ -66,11 +72,15 @@ export default function InfoPage() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <StatusBar barStyle={colors.text === '#FFFFFF' ? 'light-content' : 'dark-content'} />
       <View style={[styles.header, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings'))}
+        >
           <Ionicons name={isAr ? "arrow-forward" : "arrow-back"} size={24} color={colors.text} />
         </TouchableOpacity>
       </View>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
       <View style={styles.content}>
         <Text style={[styles.logoText, { color: '#4A90E2' }]}>StePPay</Text>
         <Text style={[styles.version, { color: colors.subText }]}>Version 1.0.0</Text>
@@ -84,6 +94,9 @@ export default function InfoPage() {
           {renderLinkRow('star', t('rate'), handleRateApp)}
           {SUPPORT_EMAIL.length > 0 && renderLinkRow('mail', t('support'), handleSupport)}
         </View>
+        <View style={styles.links}>
+          {renderLinkRow('alert-circle', t('disclaimer'), () => router.push('/disclaimer'))}
+        </View>
         <View style={styles.credits}>
           <Text style={[styles.creditsTitle, { color: colors.subText }]}>
             {isAr ? "مصادر الصوتيات" : "Media Credits"}
@@ -95,6 +108,7 @@ export default function InfoPage() {
           ))}
         </View>
       </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -102,6 +116,7 @@ export default function InfoPage() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: { padding: 20 },
+  scrollContent: { flexGrow: 1 },
   content: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 },
   logoText: { fontSize: 48, fontWeight: '900', marginBottom: 10 },
   version: { fontSize: 16, marginBottom: 30 },

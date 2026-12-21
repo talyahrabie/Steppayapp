@@ -13,7 +13,7 @@ import { pullProfileToLocal, pushLocalProfile } from '../../lib/profileSync';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { colors, t, language, level, xp, points } = useApp();
+  const { colors, t, language, level, xp, points, perks } = useApp();
   const isAr = language === 'ar';
 
   // حالة البيانات الشخصية — تبدأ فارغة وتُملأ من البيانات المحفوظة أو من
@@ -59,12 +59,16 @@ export default function ProfileScreen() {
       if (savedEmail) setEmail(savedEmail);
       if (savedImage) setProfileImage(savedImage);
 
-      // الافتراضي من حساب الدخول نفسه عند غياب بيانات محفوظة
+      // الافتراضي من جلسة الدخول المحفوظة (يعمل دون اتصال —
+      // getUser كان يتطلب الشبكة فيختفي البريد دون اتصال)
       if (!savedName || !savedEmail) {
-        const { data } = await supabase.auth.getUser();
-        const user = data.user;
+        const { data } = await supabase.auth.getSession();
+        const user = data.session?.user;
         if (user) {
-          if (!savedEmail && user.email) setEmail(user.email);
+          if (!savedEmail && user.email) {
+            setEmail(user.email);
+            await AsyncStorage.setItem('user_email', user.email).catch(() => {});
+          }
           const metaName = (user.user_metadata?.full_name || user.user_metadata?.name) as string | undefined;
           if (!savedName && metaName) setName(metaName);
         }
@@ -88,8 +92,14 @@ export default function ProfileScreen() {
   };
 
   const pickImage = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    // iOS "limited" photo access still allows picking from the
+    // selected set — treat it as usable (2026-12-21 audit).
+    const usable =
+      permission.status === 'granted' ||
+      permission.accessPrivileges === 'limited' ||
+      permission.accessPrivileges === 'all';
+    if (!usable) {
       Alert.alert(isAr ? 'عذراً' : 'Sorry', isAr ? 'نحتاج إذن للوصول للصور' : 'We need permissions to access photos');
       return;
     }
@@ -98,7 +108,7 @@ export default function ProfileScreen() {
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 1,
+      quality: 0.7,
     });
 
     if (!result.canceled) {
@@ -134,7 +144,7 @@ export default function ProfileScreen() {
         {/* منطقة البروفايل */}
         <View style={styles.profileSection}>
           <View style={styles.avatarContainer}>
-            <View style={[styles.avatarWrapper, { borderColor: colors.card }]}>
+            <View style={[styles.avatarWrapper, { borderColor: perks.frameOwned ? '#FFC107' : colors.card, borderWidth: perks.frameOwned ? 4 : styles.avatarWrapper.borderWidth }]}>
               {profileImage ? (
                 <Image source={{ uri: profileImage }} style={styles.avatar} />
               ) : (
@@ -238,7 +248,7 @@ export default function ProfileScreen() {
             {/* الإشعارات */}
             <TouchableOpacity
                 style={[styles.menuItem, { backgroundColor: colors.card, flexDirection: isAr ? 'row-reverse' : 'row' }]}
-                onPress={() => router.push('/(tabs)/settings')}
+                onPress={() => router.push('/settings')}
             >
               <LinearGradient colors={['#FF7043', '#FF7043']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.menuIconBg}>
                 <Ionicons name="notifications" size={22} color="#FFF" />

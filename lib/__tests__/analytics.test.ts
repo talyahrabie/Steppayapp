@@ -52,16 +52,16 @@ describe('sanitizeProps', () => {
 });
 
 describe('buildEventRows', () => {
-  it('attaches the user id (or null for anonymous events)', () => {
+  it('attaches the event-time user id (or null for anonymous events)', () => {
     const events: QueuedEvent[] = [
-      { event: 'app_open', props: {} },
-      { event: 'media_played', props: { category: 'quran' } },
+      { event: 'app_open', props: {}, userId: 'user-1', at: '2026-12-21T10:00:00.000Z' },
+      { event: 'media_played', props: { category: 'quran' }, userId: null, at: '2026-12-21T10:01:00.000Z' },
     ];
-    expect(buildEventRows(events, 'user-1')).toEqual([
-      { user_id: 'user-1', event: 'app_open', props: {} },
-      { user_id: 'user-1', event: 'media_played', props: { category: 'quran' } },
+    expect(buildEventRows(events, 'flush-user')).toEqual([
+      { user_id: 'user-1', event: 'app_open', props: { client_ts: '2026-12-21T10:00:00.000Z' } },
+      { user_id: 'flush-user', event: 'media_played', props: { category: 'quran', client_ts: '2026-12-21T10:01:00.000Z' } },
     ]);
-    expect(buildEventRows(events, null)[0].user_id).toBeNull();
+    expect(buildEventRows(events, null)[1].user_id).toBeNull();
   });
 });
 
@@ -82,8 +82,12 @@ describe('queueing and flushing', () => {
     expect(inserted).toBe(2);
     expect(supabase.from).toHaveBeenCalledWith('analytics_events');
     expect(mockInsert).toHaveBeenCalledWith([
-      { user_id: 'user-9', event: 'app_open', props: {} },
-      { user_id: 'user-9', event: 'steps_goal_reached', props: { steps: 10000 } },
+      { user_id: 'user-9', event: 'app_open', props: { client_ts: expect.any(String) } },
+      {
+        user_id: 'user-9',
+        event: 'steps_goal_reached',
+        props: { steps: 10000, client_ts: expect.any(String) },
+      },
     ]);
     expect(getAnalyticsQueueSnapshot()).toHaveLength(0);
   });
@@ -116,7 +120,11 @@ describe('queueing and flushing', () => {
     trackEvent('reward_redeemed', { reward_id: 'r1', email: 'a@b.c' });
     await flushAnalytics();
     expect(mockInsert).toHaveBeenCalledWith([
-      { user_id: null, event: 'reward_redeemed', props: { reward_id: 'r1' } },
+      {
+        user_id: null,
+        event: 'reward_redeemed',
+        props: { reward_id: 'r1', client_ts: expect.any(String) },
+      },
     ]);
   });
 });

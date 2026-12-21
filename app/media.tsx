@@ -8,6 +8,7 @@ import {
   StatusBar,
   TouchableOpacity,
   Image,
+  ActivityIndicator,
   type ImageSourcePropType,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -62,43 +63,59 @@ const categoryImages: Record<string, ImageSourcePropType> = {
  * shows the honest "audio not available yet" state.
  */
 const tracks: Track[] = [
-  // Running
+  // Running — 2026-12-21 media-quality pass: 320 kbps Scott Buckley
+  // (CC BY 4.0) replaces the 128 kbps PIKASONIC originals; every URL
+  // range-verified 206 + ffprobe-measured (research file in repo notes).
   {
     id: '1',
-    title: 'New Start!',
-    artist: 'PIKASONIC',
-    duration: '4:12',
+    title: 'Born Of The Sky',
+    titleAr: 'وُلد من السماء',
+    artist: 'Scott Buckley',
+    duration: '3:08',
     category: 'running',
-    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/0/08/New_Start%21_-_PIKASONIC-422729382.mp3',
+    audioUrl: 'https://www.scottbuckley.com.au/library/wp-content/uploads/2025/08/BornOfTheSky.mp3',
   },
   {
     id: '2',
     title: 'Speed Energy',
+    titleAr: 'طاقة السرعة',
     artist: 'WinnieTheMoog',
     duration: '1:45',
     category: 'running',
-    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/2/2f/Speed_Energy_by_WinnieTheMoog.ogg',
+    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/transcoded/2/2f/Speed_Energy_by_WinnieTheMoog.ogg/Speed_Energy_by_WinnieTheMoog.ogg.mp3',
   },
   {
     id: '3',
     title: 'Dance of the Electronic Fairies',
+    titleAr: 'رقصة الجنيات الإلكترونية',
     artist: 'Monplaisir',
     duration: '2:21',
     category: 'running',
-    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/b/b9/Monplaisir_-_03_-_Dance_of_the_electronic_fairies.ogg',
+    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/transcoded/b/b9/Monplaisir_-_03_-_Dance_of_the_electronic_fairies.ogg/Monplaisir_-_03_-_Dance_of_the_electronic_fairies.ogg.mp3',
   },
   // Workout
   {
     id: '4',
-    title: 'Miss You',
-    artist: 'PIKASONIC',
-    duration: '3:55',
+    title: 'Starfire',
+    titleAr: 'نار النجوم',
+    artist: 'Scott Buckley',
+    duration: '5:41',
     category: 'workout',
-    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/1/17/Miss_You_-_PIKASONIC-440600472.mp3',
+    audioUrl: 'https://www.scottbuckley.com.au/library/wp-content/uploads/2026/01/Starfire.mp3',
+  },
+  {
+    id: '16',
+    title: 'Origami',
+    titleAr: 'أوريغامي',
+    artist: 'Scott Buckley',
+    duration: '3:09',
+    category: 'workout',
+    audioUrl: 'https://www.scottbuckley.com.au/library/wp-content/uploads/2025/10/Origami.mp3',
   },
   {
     id: '5',
     title: 'Clap Along With Me',
+    titleAr: 'صفّق معي',
     artist: 'Sascha Ende',
     duration: '2:56',
     category: 'workout',
@@ -107,10 +124,11 @@ const tracks: Track[] = [
   {
     id: '6',
     title: 'Game Mode',
+    titleAr: 'وضع اللعب',
     artist: 'WinnieTheMoog',
     duration: '0:40',
     category: 'workout',
-    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/4/49/Game_Mode_by_WinnieTheMoog.ogg',
+    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/transcoded/4/49/Game_Mode_by_WinnieTheMoog.ogg/Game_Mode_by_WinnieTheMoog.ogg.mp3',
   },
   // Relaxing
   {
@@ -120,7 +138,7 @@ const tracks: Track[] = [
     artist: 'Nature Sounds',
     duration: '3:11',
     category: 'relaxing',
-    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/6/65/Waidachswald_Oberschefflenz_Abend_20250616_2005.ogg',
+    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/transcoded/6/65/Waidachswald_Oberschefflenz_Abend_20250616_2005.ogg/Waidachswald_Oberschefflenz_Abend_20250616_2005.ogg.mp3',
   },
   {
     id: '8',
@@ -129,66 +147,120 @@ const tracks: Track[] = [
     artist: 'Nature Sounds',
     duration: '2:00',
     category: 'relaxing',
-    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/f/f1/Oceanwavescrushing.ogg',
+    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/transcoded/f/f1/Oceanwavescrushing.ogg/Oceanwavescrushing.ogg.mp3',
   },
   {
     id: '9',
-    title: 'Rain, Thunder & Birds',
-    titleAr: 'مطر ورعد وطيور',
+    title: 'Rainforest Rain',
+    titleAr: 'مطر الغابة المطيرة',
     artist: 'Nature Sounds',
-    duration: '2:14',
+    duration: '22:41',
     category: 'relaxing',
-    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Rain_thunder_and_birds.ogg',
+    audioUrl: 'https://archive.org/download/relaxingrainsounds/Rainforest%20Part%201.mp3',
   },
-  // Quran — Mishary Alafasy via the Islamic Network CDN (free for apps)
+  {
+    id: '17',
+    title: 'Rain in the Woods',
+    titleAr: 'مطر في الغابة',
+    artist: 'Nature Sounds',
+    duration: '1:25',
+    category: 'relaxing',
+    audioUrl: 'https://upload.wikimedia.org/wikipedia/commons/d/dc/Bourne_woods_rain_2020-05-10_0800.mp3',
+  },
+  {
+    id: '18',
+    title: 'In This Moment',
+    titleAr: 'في هذه اللحظة',
+    artist: 'Scott Buckley',
+    duration: '3:20',
+    category: 'relaxing',
+    audioUrl: 'https://www.scottbuckley.com.au/library/wp-content/uploads/2026/08/InThisMoment.mp3',
+  },
+  {
+    id: '19',
+    title: 'Penumbra',
+    titleAr: 'شبه الظل',
+    artist: 'Scott Buckley',
+    duration: '7:30',
+    category: 'relaxing',
+    audioUrl: 'https://www.scottbuckley.com.au/library/wp-content/uploads/2025/07/Penumbra.mp3',
+  },
+  // Quran — Abdul Basit (Murattal) at 192 kbps via the Islamic
+  // Network CDN (2026-12-21 quality pass), Alafasy kept as the
+  // alternate voice.
+  {
+    id: '20',
+    title: 'Surah Al-Fatiha — Abdul Basit',
+    titleAr: 'سورة الفاتحة — عبد الباسط',
+    artist: 'Abdul Basit',
+    duration: '1:05',
+    category: 'quran',
+    audioUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.abdulbasitmurattal/1.mp3',
+  },
+  {
+    id: '21',
+    title: 'Surah Ar-Rahman — Abdul Basit',
+    titleAr: 'سورة الرحمن — عبد الباسط',
+    artist: 'Abdul Basit',
+    duration: '10:40',
+    category: 'quran',
+    audioUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.abdulbasitmurattal/55.mp3',
+  },
+  {
+    id: '22',
+    title: 'Surah Al-Mulk — Abdul Basit',
+    titleAr: 'سورة الملك — عبد الباسط',
+    artist: 'Abdul Basit',
+    duration: '8:30',
+    category: 'quran',
+    audioUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.abdulbasitmurattal/67.mp3',
+  },
   {
     id: '10',
-    title: 'Surah Al-Fatiha',
-    titleAr: 'سورة الفاتحة',
+    title: 'Surah Al-Fatiha — Alafasy',
+    titleAr: 'سورة الفاتحة — العفاسي',
     artist: 'Mishary Alafasy',
-    duration: '1:29',
+    duration: '0:52',
     category: 'quran',
     audioUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/1.mp3',
   },
   {
     id: '11',
-    title: 'Surah Ar-Rahman',
-    titleAr: 'سورة الرحمن',
+    title: 'Surah Ar-Rahman — Alafasy',
+    titleAr: 'سورة الرحمن — العفاسي',
     artist: 'Mishary Alafasy',
-    duration: '11:56',
+    duration: '11:19',
     category: 'quran',
     audioUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/55.mp3',
   },
   {
     id: '12',
-    title: 'Surah Al-Mulk',
-    titleAr: 'سورة الملك',
+    title: 'Surah Al-Mulk — Alafasy',
+    titleAr: 'سورة الملك — العفاسي',
     artist: 'Mishary Alafasy',
-    duration: '8:13',
+    duration: '7:35',
     category: 'quran',
     audioUrl: 'https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/67.mp3',
   },
-  // Azkar
+  // Azkar — Fares Abbad matched pair at 128 kbps CBR (2026-12-21
+  // quality pass; replaces the ~108 kbps VBR evening track).
   {
     id: '13',
-    title: 'Morning Azkar',
-    titleAr: 'أذكار الصباح',
-    artist: 'Azkar',
-    duration: '24:31',
+    title: 'Morning Azkar — Fares Abbad',
+    titleAr: 'أذكار الصباح — فارس عباد',
+    artist: 'Fares Abbad',
+    duration: '20:33',
     category: 'azkar',
-    // Provisional source (Public Domain Mark, owner-approved) — the
-    // archive.org file name is percent-encoded, so this URL is
-    // intentionally double-encoded; do not "fix" the encoding.
-    audioUrl: 'https://archive.org/download/abuhassan_hotmail_2/2%20-%20%25D8%25A3%25D8%25B0%25D9%2583%25D8%25A7%25D8%25B1%20%25D8%25A7%25D9%2584%25D8%25B5%25D8%25A8%25D8%25A7%25D8%25AD.mp3',
+    audioUrl: 'https://archive.org/download/azkar_alsabah_w_almsaa/fares_abad_sabah.mp3',
   },
   {
     id: '14',
-    title: 'Evening Azkar',
-    titleAr: 'أذكار المساء — الشيخ عمر عبد الكافي',
-    artist: 'Sheikh Omar Abdel Kafi',
-    duration: '11:44',
+    title: 'Evening Azkar — Fares Abbad',
+    titleAr: 'أذكار المساء — فارس عباد',
+    artist: 'Fares Abbad',
+    duration: '15:07',
     category: 'azkar',
-    audioUrl: 'https://archive.org/download/02._2024031402./02.%D8%A3%D8%B0%D9%83%D8%A7%D8%B1%20%D8%A7%D9%84%D9%85%D8%B3%D8%A7%D8%A1%20%D9%84%D8%AA%D8%AD%D8%B5%D9%8A%D9%86%20%D9%86%D9%81%D8%B3%D9%83%20%D9%84%D9%84%D8%B4%D9%8A%D8%AE%20%D8%B9%D9%85%D8%B1%20%D8%B9%D8%A8%D8%AF%20%D8%A7%D9%84%D9%83%D8%A7%D9%81%D9%8A.mp3',
+    audioUrl: 'https://archive.org/download/azkar_alsabah_w_almsaa/fares_abad_masaa.mp3',
   },
   {
     // No verified free-license recording of post-prayer azkar exists —
@@ -206,8 +278,21 @@ export default function MediaScreen() {
   const { t, language, colors, theme } = useApp();
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [positionSec, setPositionSec] = useState(0);
+  const [durationSec, setDurationSec] = useState(0);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const playerRef = useRef<TrackPlayer | null>(null);
+  // Generation guard (2026-12-21 audit): rapid track switching used
+  // to orphan players that kept playing unreferenced. Every play
+  // request bumps the generation; stale async completions dispose
+  // their player instead of adopting it.
+  const playGenRef = useRef(0);
+  const finishedRef = useRef(false);
+  const playedEventRef = useRef<string | null>(null);
+  const currentTrackRef = useRef<Track | null>(null);
+  currentTrackRef.current = currentTrack;
+  const progressWidthRef = useRef(1);
 
   // The library is shown as one section per category, in this fixed
   // order. Section labels come from the app i18n dictionary (EN/AR).
@@ -240,17 +325,36 @@ export default function MediaScreen() {
     }
   };
 
+  const playNext = (from: Track, dir: 1 | -1) => {
+    const playable = tracks.filter((tr) => tr.audioUrl);
+    const idx = playable.findIndex((tr) => tr.id === from.id);
+    if (idx < 0) return;
+    const next = playable[(idx + dir + playable.length) % playable.length];
+    void handlePlayTrack(next);
+  };
+
   /** تشغيل/إيقاف فعلي عبر expo-audio — لا توجد محاكاة بعد الآن. */
   const handlePlayTrack = async (track: Track) => {
+    // No audio source: honest message WITHOUT killing current
+    // playback (2026-12-21 audit).
+    if (!track.audioUrl) {
+      setPlaybackError(t('media_audio_unavailable'));
+      return;
+    }
     setPlaybackError(null);
+    const gen = ++playGenRef.current;
 
-    // نفس المقطع: تبديل تشغيل/إيقاف مؤقت
-    if (currentTrack?.id === track.id && playerRef.current) {
+    // نفس المقطع: تبديل تشغيل/إيقاف مؤقت (وإعادة من البداية بعد الانتهاء)
+    if (currentTrackRef.current?.id === track.id && playerRef.current) {
       try {
         if (isPlaying) {
           playerRef.current.pause();
           setIsPlaying(false);
         } else {
+          if (finishedRef.current) {
+            playerRef.current.seekTo(0);
+            finishedRef.current = false;
+          }
           playerRef.current.play();
           setIsPlaying(true);
         }
@@ -264,45 +368,72 @@ export default function MediaScreen() {
     stopCurrentPlayer();
     setCurrentTrack(track);
     setIsPlaying(false);
-
-    // لا يوجد مصدر صوتي لهذا المقطع في البيانات الحالية → حالة خطأ صريحة
-    if (!track.audioUrl) {
-      setPlaybackError(t('media_audio_unavailable'));
-      return;
-    }
+    setIsBuffering(true);
+    setPositionSec(0);
+    setDurationSec(0);
+    finishedRef.current = false;
+    playedEventRef.current = null;
 
     try {
       const sessionReady = await configureAudioSession();
+      if (gen !== playGenRef.current) return; // superseded while awaiting
       if (!sessionReady) {
         setPlaybackError(t('media_play_error'));
+        setIsBuffering(false);
         return;
       }
       const player = createTrackPlayer(track.audioUrl, (status) => {
+        if (gen !== playGenRef.current) return;
         if (status.error) {
+          // Dispose the failed player so the next tap truly retries
+          // (2026-12-21 audit: retry used to be a silent no-op).
           setPlaybackError(t('media_play_error'));
           setIsPlaying(false);
+          setIsBuffering(false);
+          stopCurrentPlayer();
           return;
         }
         if (status.isLoaded) {
+          setIsBuffering(status.isBuffering);
+          setPositionSec(status.currentTime);
+          if (status.duration > 0) setDurationSec(status.duration);
           setIsPlaying(status.playing);
-          if (status.didJustFinish) setIsPlaying(false);
+          if (status.playing && playedEventRef.current !== track.id) {
+            playedEventRef.current = track.id;
+            trackEvent('media_played', { category: track.category });
+          }
+          if (status.didJustFinish) {
+            finishedRef.current = true;
+            setIsPlaying(false);
+            playNext(track, 1);
+          }
         }
       });
       if (!player) {
         setPlaybackError(t('media_play_error'));
-        setIsPlaying(false);
+        setIsBuffering(false);
+        return;
+      }
+      if (gen !== playGenRef.current) {
+        player.dispose();
         return;
       }
       playerRef.current = player;
+      player.setLockScreenMetadata(displayTitle(track), track.artist);
       player.play();
-      setIsPlaying(true);
-      // Analytics: a track actually started playing (category only).
-      trackEvent('media_played', { category: track.category });
     } catch (e) {
+      if (gen !== playGenRef.current) return;
       console.log('Error playing track:', e);
       setPlaybackError(t('media_play_error'));
+      setIsBuffering(false);
       setIsPlaying(false);
     }
+  };
+
+  const formatTime = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const sPart = Math.floor(sec % 60);
+    return `${m}:${sPart.toString().padStart(2, '0')}`;
   };
 
   const renderTrack = (track: Track) => (
@@ -348,9 +479,12 @@ export default function MediaScreen() {
       <StatusBar barStyle={theme === 'dark' ? 'light-content' : 'dark-content'} />
 
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
+      <View style={[styles.header, { flexDirection: language === 'ar' ? 'row-reverse' : 'row' }]}>
+        <TouchableOpacity
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/home'))}
+          style={styles.backButton}
+        >
+          <Ionicons name={language === 'ar' ? 'arrow-forward' : 'arrow-back'} size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: colors.text }]}>
           {t('media_title')}
@@ -366,7 +500,7 @@ export default function MediaScreen() {
         {/* Tracks grouped by category — one section per category */}
         {categories.map((cat) => (
           <View key={cat.id}>
-            <View style={styles.categoryHeader}>
+            <View style={[styles.categoryHeader, { flexDirection: language === 'ar' ? 'row-reverse' : 'row' }]}>
               <LinearGradient
                 colors={cat.gradient}
                 start={{ x: 0, y: 0 }}
@@ -402,31 +536,88 @@ export default function MediaScreen() {
       {/* Now Playing Bar */}
       {currentTrack && (
         <View style={styles.nowPlayingBar}>
-          <Image
-            source={categoryImages[currentTrack.category]}
-            style={styles.nowPlayingImage}
-          />
-          <View style={styles.nowPlayingInfo}>
-            <Text style={styles.nowPlayingLabel} numberOfLines={1}>
-              {t('media_now_playing')}
-            </Text>
-            <Text style={styles.nowPlayingTitle} numberOfLines={1}>
-              {displayTitle(currentTrack)}
-            </Text>
-            <Text style={styles.nowPlayingArtist} numberOfLines={1}>
-              {currentTrack.artist}
+          <View style={styles.nowPlayingRow}>
+            <Image
+              source={categoryImages[currentTrack.category]}
+              style={styles.nowPlayingImage}
+            />
+            <View style={styles.nowPlayingInfo}>
+              <Text style={styles.nowPlayingLabel} numberOfLines={1}>
+                {t('media_now_playing')}
+              </Text>
+              <Text style={styles.nowPlayingTitle} numberOfLines={1}>
+                {displayTitle(currentTrack)}
+              </Text>
+              <Text style={styles.nowPlayingArtist} numberOfLines={1}>
+                {currentTrack.artist}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.nowPlayingButton}
+              onPress={() => playNext(currentTrack, -1)}
+              accessibilityLabel={t('media_prev')}
+            >
+              <Ionicons name={language === 'ar' ? 'play-forward' : 'play-back'} size={24} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.nowPlayingButton}
+              onPress={() => handlePlayTrack(currentTrack)}
+              accessibilityLabel={isPlaying ? t('media_pause') : t('media_play')}
+            >
+              {isBuffering ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Ionicons
+                  name={isPlaying ? 'pause' : 'play'}
+                  size={28}
+                  color="#FFFFFF"
+                />
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.nowPlayingButton}
+              onPress={() => playNext(currentTrack, 1)}
+              accessibilityLabel={t('media_next')}
+            >
+              <Ionicons name={language === 'ar' ? 'play-back' : 'play-forward'} size={24} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.progressRow}>
+            <Text style={styles.progressTime}>{formatTime(positionSec)}</Text>
+            <TouchableOpacity
+              style={styles.progressTrack}
+              activeOpacity={1}
+              onLayout={(e) => {
+                progressWidthRef.current = e.nativeEvent.layout.width;
+              }}
+              onPressIn={(e) => {
+                if (durationSec <= 0 || !playerRef.current) return;
+                const ratio = Math.min(
+                  1,
+                  Math.max(0, e.nativeEvent.locationX / (progressWidthRef.current || 1))
+                );
+                playerRef.current.seekTo(ratio * durationSec);
+                setPositionSec(ratio * durationSec);
+                finishedRef.current = false;
+              }}
+            >
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    width: `${
+                      durationSec > 0
+                        ? Math.min(100, (positionSec / durationSec) * 100)
+                        : 0
+                    }%`,
+                  },
+                ]}
+              />
+            </TouchableOpacity>
+            <Text style={styles.progressTime}>
+              {durationSec > 0 ? formatTime(durationSec) : currentTrack.duration}
             </Text>
           </View>
-          <TouchableOpacity
-            style={styles.nowPlayingButton}
-            onPress={() => handlePlayTrack(currentTrack)}
-          >
-            <Ionicons
-              name={isPlaying ? 'pause' : 'play'}
-              size={28}
-              color="#FFFFFF"
-            />
-          </TouchableOpacity>
         </View>
       )}
     </SafeAreaView>
@@ -557,13 +748,40 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '500',
   },
+  nowPlayingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  progressRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+  },
+  progressTime: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 11,
+    fontWeight: '600',
+    minWidth: 34,
+    textAlign: 'center',
+  },
+  progressTrack: {
+    flex: 1,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 3,
+  },
   nowPlayingBar: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
     backgroundColor: '#1A2A4A',
     padding: 12,
     paddingBottom: 24,

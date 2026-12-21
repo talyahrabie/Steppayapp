@@ -2,6 +2,8 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
+import { pointsLabel } from '../../lib/format';
+import { isBoostActive } from '../../lib/perks';
 
 interface PointsDisplayProps {
   points: number;
@@ -16,7 +18,8 @@ const PointsDisplay: React.FC<PointsDisplayProps> = ({
   size = 'medium',
   showIcon = true,
 }) => {
-  const { t } = useApp();
+  const { colors, language, perks, t } = useApp();
+  const boostActive = isBoostActive(perks.boostUntil);
   const sizes = {
     small: { points: 16, label: 11, icon: 16 },
     medium: { points: 22, label: 13, icon: 20 },
@@ -34,9 +37,15 @@ const PointsDisplay: React.FC<PointsDisplayProps> = ({
       )}
       <View style={styles.textContainer}>
         <Text style={[styles.points, { fontSize: currentSize.points }]}>
-          +{points.toLocaleString()} {t('points_label')}
+          +{pointsLabel(points, language)}
         </Text>
-        <Text style={[styles.label, { fontSize: currentSize.label }]}>{label}</Text>
+        <Text style={[styles.label, { fontSize: currentSize.label, color: colors.subText }]}>{label}</Text>
+        {boostActive && (
+          <View style={styles.boostChip}>
+            <Ionicons name="flash" size={11} color="#FFF" />
+            <Text style={styles.boostText}>{t('perk_boost')}</Text>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -63,6 +72,12 @@ const styles = StyleSheet.create({
     color: '#888888',
     marginTop: 2,
   },
+  boostChip: {
+    flexDirection: 'row', alignItems: 'center', gap: 3,
+    backgroundColor: '#F5A623', borderRadius: 999,
+    paddingHorizontal: 8, paddingVertical: 2, marginTop: 4,
+  },
+  boostText: { color: '#FFF', fontSize: 10, fontWeight: '800' },
 });
 
 export default PointsDisplay;

@@ -1,209 +1,200 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, SafeAreaView, StatusBar,
-  TouchableOpacity, Image, Alert, Dimensions
+  TouchableOpacity, Image, Alert, Modal,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useFocusEffect } from 'expo-router';
 import { useApp } from '../context/AppContext';
-import CategoryTabs from '../components/CategoryTabs';
-import { supabase } from '../../lib/supabase';
+import { formatDate, formatNumber, pointsLabel } from '../../lib/format';
+import { PERK_COSTS, isBoostActive, type PerkKind } from '../../lib/perks';
 import {
-  createRedemptionRecord,
   getRedemptions,
-  saveRedemptionLocal,
-  syncRedemption,
   type RedemptionRecord,
 } from '../../lib/redemptions';
 import { trackEvent } from '../../lib/analytics';
 
-const { width } = Dimensions.get('window');
-
 /**
- * Brand logo with an honest fallback: if the remote logo fails to
- * load, the circle shows the brand's initial instead of a blank
- * white disc (four Wikimedia thumb URLs silently 400'd in the
- * 2026-12-21 phone test).
+ * Rewards (2026-12-21 redesign, Ahmed's brief): no real brand is
+ * presented as an offered reward before a partner agreement exists.
+ *
+ * - "Redeem Now": in-app perks that need no partner and work today
+ *   (Streak Shield, Double Points 24h, Golden Profile Frame).
+ * - "Partners Coming Soon": category teaser cards with the brand
+ *   artwork blurred behind a lock. Tapping opens a vote — users
+ *   pick the brand they want first, giving Ahmed a demand signal
+ *   for partner negotiations. Brand names appear ONLY as vote
+ *   options (a wish list), never as redeemable offers.
+ * - My Rewards: the user's real redemption history (unchanged).
  */
-const BrandLogo: React.FC<{ uri: string; title: string }> = ({ uri, title }) => {
+
+interface PartnerTeaser {
+  id: string;
+  categoryKey: 'shopping' | 'coffee' | 'food' | 'apps' | 'donations';
+  image_url: string;
+  brand_logo: string;
+  voteOptions: string[];
+}
+
+const PARTNERS: PartnerTeaser[] = [
+  {
+    id: 'p-shopping', categoryKey: 'shopping',
+    image_url: 'https://images.unsplash.com/photo-1523474253046-8cd2748b5fd2?w=800&q=80',
+    brand_logo: 'https://upload.wikimedia.org/wikipedia/commons/d/de/Amazon_icon.png',
+    voteOptions: ['Amazon.eg', 'Noon', 'Jumia', 'B.TECH'],
+  },
+  {
+    id: 'p-coffee', categoryKey: 'coffee',
+    image_url: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=800&q=80',
+    brand_logo: 'https://en.wikipedia.org/wiki/Special:FilePath/Starbucks_Corporation_Logo_2011.svg?width=200',
+    voteOptions: ['Starbucks', 'Costa Coffee', 'Cilantro', "Beano's"],
+  },
+  {
+    id: 'p-food', categoryKey: 'food',
+    image_url: 'https://images.unsplash.com/photo-1571091718767-18b5b1457add?w=800&q=80',
+    brand_logo: 'https://commons.wikimedia.org/wiki/Special:FilePath/Burger_King_logo_(1999).svg?width=200',
+    voteOptions: ["McDonald's", 'KFC', 'Burger King', 'Buffalo Burger'],
+  },
+  {
+    id: 'p-apps', categoryKey: 'apps',
+    image_url: 'https://images.unsplash.com/photo-1556656793-08538906a9f8?w=800&q=80',
+    brand_logo: 'https://commons.wikimedia.org/wiki/Special:FilePath/Apple_logo_black.svg?width=200',
+    voteOptions: ['Apple', 'Google Play', 'Netflix', 'Spotify'],
+  },
+  {
+    id: 'p-donations', categoryKey: 'donations',
+    image_url: 'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?w=800&q=80',
+    brand_logo: 'https://commons.wikimedia.org/wiki/Special:FilePath/UNICEF_Logo.png?width=200',
+    voteOptions: ['UNICEF', 'بنك الطعام المصري', 'مؤسسة رسالة', 'مصر الخير'],
+  },
+];
+
+/** Blurred teaser logo: artwork present but unrecognizable pre-agreement. */
+const BlurredLogo: React.FC<{ uri: string }> = ({ uri }) => {
   const [failed, setFailed] = useState(false);
   if (failed) {
-    return (
-      <Text style={styles.brandLogoFallback}>
-        {(title.trim().charAt(0) || '?').toUpperCase()}
-      </Text>
-    );
+    return <Ionicons name="lock-closed" size={22} color="#4A90E2" />;
   }
   return (
     <Image
       source={{ uri }}
       style={styles.brandLogo}
       resizeMode="contain"
+      blurRadius={14}
       onError={() => setFailed(true)}
     />
   );
 };
 
-interface RewardItem {
-  id: string;
-  title: string;
-  subtitle: string;
-  cost: number;
-  category: string;
-  image_url: string;
-  brand_logo: string;
-}
+const RewardHero: React.FC<{ uri: string; category: string }> = ({ uri, category }) => {
+  const [failed, setFailed] = useState(false);
+  const [lastUri, setLastUri] = useState(uri);
+  if (uri !== lastUri) {
+    setLastUri(uri);
+    setFailed(false);
+  }
+  if (failed) {
+    const icon = category === 'donations' ? 'heart' : category === 'coffee' ? 'cafe' : 'gift';
+    return (
+      <View style={[styles.rewardImage, styles.heroFallback]}>
+        <Ionicons name={icon as any} size={44} color="#4A90E2" />
+      </View>
+    );
+  }
+  return <Image source={{ uri }} style={styles.rewardImage} onError={() => setFailed(true)} />;
+};
 
 export default function RewardsScreen() {
-  const { colors, language, points, spendPoints, t } = useApp();
+  const { colors, language, points, t, perks, redeemPerk, castBrandVote } = useApp();
   const isAr = language === 'ar';
-
-  // الرصيد الحقيقي القابل للصرف من AppContext (نقاط مكتسبة − مستبدَلة)
-  // بمعدل التحويل الموحّد في lib/config.ts — لا توجد محاكاة بعد الآن.
   const currentBalance = points;
 
-  const [activeCategory, setActiveCategory] = useState('all');
   const [myRedemptions, setMyRedemptions] = useState<RedemptionRecord[]>([]);
+  const [voteFor, setVoteFor] = useState<PartnerTeaser | null>(null);
+
   const loadRedemptions = async () => { setMyRedemptions(await getRedemptions()); };
-  useEffect(() => { loadRedemptions(); }, []);
+  useEffect(() => { void loadRedemptions(); }, []);
+  useFocusEffect(React.useCallback(() => { void loadRedemptions(); }, []));
 
-  // In-flight lock: while one redemption is being confirmed/processed,
-  // no second one can start — a double-tap can never double-charge.
-  // (Second layer of defence: the ledger spend carries the redemption's
-  // idempotency id, so even a repeated spend call deducts only once.)
-  const redeemingRef = useRef(false);
-  const processingRef = useRef(false);
-  const [redeeming, setRedeeming] = useState(false);
+  const boostActive = isBoostActive(perks.boostUntil);
+  const boostUntilLabel = boostActive
+    ? new Date(perks.boostUntil).toLocaleTimeString(isAr ? 'ar-EG-u-nu-latn' : 'en-US', { hour: 'numeric', minute: '2-digit' })
+    : '';
 
-  const categories = [
-    { id: 'all', label: isAr ? 'الكل' : 'All', icon: 'apps' as const, color: '#4A90E2' },
-    { id: 'giftcards', label: isAr ? 'كروت هدايا' : 'Gift Cards', icon: 'card' as const, color: '#F5A623' },
-    { id: 'discounts', label: isAr ? 'خصومات' : 'Discounts', icon: 'pricetag' as const, color: '#FF5252' },
-    { id: 'donations', label: isAr ? 'تبرعات' : 'Donations', icon: 'heart' as const, color: '#26A69A' },
-  ];
-
-  const rewards: RewardItem[] = [
+  const perkCards: Array<{
+    kind: PerkKind;
+    icon: keyof typeof Ionicons.glyphMap;
+    color: string;
+    name: string;
+    desc: string;
+    stateLabel: string | null;
+    disabled: boolean;
+  }> = [
     {
-      id: 'r1', category: 'giftcards', cost: 5000,
-      title: isAr ? 'بطاقة أمازون ١٠$' : '$10 Amazon Card',
-      subtitle: isAr ? 'تسوق بحرية' : 'Shop anything',
-      image_url: 'https://images.unsplash.com/photo-1523474253046-8cd2748b5fd2?w=800&q=80',
-      brand_logo: 'https://upload.wikimedia.org/wikipedia/commons/d/de/Amazon_icon.png'
+      kind: 'shield', icon: 'shield-checkmark', color: '#26A69A',
+      name: t('perk_shield'), desc: t('perk_shield_desc'),
+      stateLabel: perks.shields > 0 ? t('perk_shield_owned').replace('{n}', formatNumber(perks.shields, language)) : null,
+      disabled: false,
     },
     {
-      id: 'r2', category: 'discounts', cost: 1500,
-      title: isAr ? 'خصم ٢٠٪ ستاربكس' : '20% Off Starbucks',
-      subtitle: isAr ? 'على أي مشروب' : 'Any handcrafted drink',
-      image_url: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=800&q=80',
-      brand_logo: 'https://en.wikipedia.org/wiki/Special:FilePath/Starbucks_Corporation_Logo_2011.svg?width=200'
+      kind: 'boost', icon: 'flash', color: '#F5A623',
+      name: t('perk_boost'), desc: t('perk_boost_desc'),
+      stateLabel: boostActive ? t('perk_boost_active').replace('{time}', boostUntilLabel) : null,
+      disabled: false,
     },
     {
-      id: 'r3', category: 'donations', cost: 3000,
-      title: isAr ? 'إطعام مسكين' : 'Feed a Child',
-      subtitle: isAr ? 'تبرع عبر اليونيسيف' : 'Donate via Unicef',
-      image_url: 'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?w=800&q=80',
-      brand_logo: 'https://commons.wikimedia.org/wiki/Special:FilePath/UNICEF_Logo.png?width=200'
-    },
-    {
-      id: 'r4', category: 'giftcards', cost: 10000,
-      title: isAr ? 'بطاقة آبل ٢٥$' : '$25 Apple Card',
-      subtitle: isAr ? 'للتطبيقات والألعاب' : 'Apps, Games & more',
-      image_url: 'https://images.unsplash.com/photo-1556656793-08538906a9f8?w=800&q=80',
-      brand_logo: 'https://commons.wikimedia.org/wiki/Special:FilePath/Apple_logo_black.svg?width=200'
-    },
-    {
-      id: 'r5', category: 'discounts', cost: 800,
-      title: isAr ? 'وجبة مجانية' : 'Free Burger King Meal',
-      subtitle: isAr ? 'عند شراء وجبة أخرى' : 'Buy one get one free',
-      image_url: 'https://images.unsplash.com/photo-1571091718767-18b5b1457add?w=800&q=80',
-      brand_logo: 'https://commons.wikimedia.org/wiki/Special:FilePath/Burger_King_logo_(1999).svg?width=200'
+      kind: 'frame', icon: 'person-circle', color: '#FFC107',
+      name: t('perk_frame'), desc: t('perk_frame_desc'),
+      stateLabel: perks.frameOwned ? t('perk_frame_owned') : null,
+      disabled: perks.frameOwned,
     },
   ];
 
-  const filteredRewards = activeCategory === 'all' ? rewards : rewards.filter(r => r.category === activeCategory);
-
-  const handleRedeem = (item: RewardItem) => {
-    // قفل فوري ضد النقر المزدوج — يُقفل قبل فتح نافذة التأكيد نفسها
-    if (redeemingRef.current) return;
-    if (currentBalance < item.cost) {
+  const handleRedeemPerk = (kind: PerkKind, name: string) => {
+    const cost = PERK_COSTS[kind];
+    if (currentBalance < cost) {
       Alert.alert(
         isAr ? 'رصيد غير كافٍ' : 'Insufficient balance',
         isAr ? 'تحتاج إلى نقاط أكثر لاستبدال هذه المكافأة.' : 'You need more points to redeem this reward.'
       );
       return;
     }
-
-    redeemingRef.current = true;
-    setRedeeming(true);
-    const releaseLock = () => {
-      // Never release while a confirmed redemption is still processing
-      // (Alert onDismiss also fires after a button press on Android).
-      if (processingRef.current) return;
-      redeemingRef.current = false;
-      setRedeeming(false);
-    };
-
     Alert.alert(
       isAr ? 'تأكيد الاستبدال' : 'Confirm redemption',
-      isAr
-        ? `سيتم خصم ${item.cost} نقطة من رصيدك مقابل ${item.title}.`
-        : `${item.cost} points will be deducted from your balance for ${item.title}.`,
+      t('perk_redeem_confirm').replace('{name}', name).replace('{cost}', formatNumber(cost, language)),
       [
-        { text: isAr ? 'إلغاء' : 'Cancel', style: 'cancel', onPress: releaseLock },
+        { text: isAr ? 'إلغاء' : 'Cancel', style: 'cancel' },
         {
-          text: isAr ? 'استبدال' : 'Redeem',
-          onPress: async () => {
-            processingRef.current = true;
-            try {
-              // 1) إنشاء سجل الاستبدال أولًا بهوية عدم تكرار (idempotency id)
-              const record = createRedemptionRecord({
-                id: item.id,
-                title: item.title,
-                cost: item.cost,
-              });
-              // 2) خصم فعلي من سجل النقاط مرتبط بهوية السجل — يُفحص الرصيد
-              //    لحظة التأكيد، ويستحيل خصمه مرتين لنفس الاستبدال
-              const deducted = spendPoints(item.cost, record.id);
-              if (!deducted) {
-                Alert.alert(
-                  isAr ? 'رصيد غير كافٍ' : 'Insufficient balance',
-                  isAr ? 'تحتاج إلى نقاط أكثر لاستبدال هذه المكافأة.' : 'You need more points to redeem this reward.'
-                );
-                return;
-              }
-              // 3) حفظ محلي كـ "قيد المزامنة"، ثم محاولة مزامنة سحابية —
-              //    لو فشلت (لا يوجد اتصال) يبقى الخصم محفوظًا وتُعاد
-              //    المزامنة تلقائيًا لاحقًا بنفس الهوية دون تكرار
-              await saveRedemptionLocal(record);
-              const { data } = await supabase.auth.getSession();
-              await syncRedemption(record, data.session?.user?.id ?? null);
-              // Analytics: the redemption is real at this point (points
-              // deducted + record saved) — report it (ids/costs only).
-              trackEvent('reward_redeemed', {
-                reward_id: item.id,
-                points_spent: item.cost,
-              });
-              // 4) نجاح حقيقي بعد الخصم والحفظ فقط
-              await loadRedemptions();
+          text: t('perk_redeem'),
+          onPress: () => {
+            const ok = redeemPerk(kind);
+            if (ok) {
+              trackEvent('perk_redeemed', { perk: kind, points_spent: cost });
+              Alert.alert(isAr ? 'مبروك!' : 'Congrats!', t('perk_redeemed'));
+            } else {
               Alert.alert(
-                isAr ? 'مبروك!' : 'Congrats!',
-                isAr ? `تم استبدال ${item.title} بنجاح` : `You redeemed ${item.title}`
+                isAr ? 'رصيد غير كافٍ' : 'Insufficient balance',
+                isAr ? 'تحتاج إلى نقاط أكثر لاستبدال هذه المكافأة.' : 'You need more points to redeem this reward.'
               );
-            } finally {
-              processingRef.current = false;
-              redeemingRef.current = false;
-              setRedeeming(false);
             }
           },
         },
-      ],
-      { onDismiss: releaseLock }
+      ]
     );
+  };
+
+  const handleVote = (brand: string) => {
+    if (!voteFor) return;
+    castBrandVote(voteFor.categoryKey, brand);
+    trackEvent('brand_vote', { category: voteFor.categoryKey, brand });
+    setVoteFor(null);
+    Alert.alert(t('partners_title'), t('partner_vote_done'));
   };
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      <StatusBar barStyle={colors.text === '#FFFFFF' ? "light-content" : "dark-content"} />
-      
+      <StatusBar barStyle={colors.text === '#FFFFFF' ? 'light-content' : 'dark-content'} />
+
       <View style={[styles.header, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
         <Text style={styles.headerTitle}>
           <Text style={styles.headerSte}>Ste</Text><Text style={styles.headerPP}>PP</Text><Text style={styles.headeray}>ay</Text>
@@ -211,70 +202,80 @@ export default function RewardsScreen() {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        
         <View style={[styles.balanceCard, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
-            <View>
-                <Text style={styles.balanceLabel}>{isAr ? 'رصيدك الحالي' : 'Your Balance'}</Text>
-                <Text style={styles.balanceValue}>{currentBalance.toLocaleString()} <Text style={styles.ptsText}>Pts</Text></Text>
-            </View>
-            <View style={styles.coinIconBg}>
-                <MaterialCommunityIcons name="hand-coin" size={40} color="#FFD700" />
-            </View>
+          <View>
+            <Text style={styles.balanceLabel}>{isAr ? 'رصيدك الحالي' : 'Your Balance'}</Text>
+            <Text style={styles.balanceValue}>{pointsLabel(currentBalance, language)}</Text>
+          </View>
+          <View style={styles.coinIconBg}>
+            <MaterialCommunityIcons name="hand-coin" size={40} color="#FFD700" />
+          </View>
         </View>
 
-        <View style={{ marginVertical: 20 }}>
-            <CategoryTabs categories={categories} activeCategory={activeCategory} onCategoryChange={setActiveCategory} />
-        </View>
-
+        <Text style={[styles.sectionTitle, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>{t('perks_title')}</Text>
         <View style={styles.grid}>
-            {filteredRewards.map((item) => {
-                const canAfford = currentBalance >= item.cost;
-                const progress = Math.min(currentBalance / item.cost, 1);
+          {perkCards.map((perk) => {
+            const cost = PERK_COSTS[perk.kind];
+            const canAfford = currentBalance >= cost;
+            return (
+              <View key={perk.kind} style={[styles.perkCard, { backgroundColor: colors.card, flexDirection: isAr ? 'row-reverse' : 'row' }]}>
+                <View style={[styles.perkIcon, { backgroundColor: perk.color }]}>
+                  <Ionicons name={perk.icon} size={26} color="#FFF" />
+                </View>
+                <View style={styles.perkText}>
+                  <Text style={[styles.rewardTitle, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>{perk.name}</Text>
+                  <Text style={[styles.rewardSubtitle, { color: colors.subText, textAlign: isAr ? 'right' : 'left' }]}>{perk.desc}</Text>
+                  {perk.stateLabel && (
+                    <Text style={[styles.perkState, { textAlign: isAr ? 'right' : 'left' }]}>{perk.stateLabel}</Text>
+                  )}
+                </View>
+                <TouchableOpacity
+                  style={[styles.perkButton, (!canAfford || perk.disabled) && { opacity: 0.45 }]}
+                  onPress={() => handleRedeemPerk(perk.kind, perk.name)}
+                  disabled={perk.disabled}
+                >
+                  <Text style={styles.perkButtonCost}>{formatNumber(cost, language)}</Text>
+                  <Text style={styles.perkButtonText}>{t('perk_redeem')}</Text>
+                </TouchableOpacity>
+              </View>
+            );
+          })}
+        </View>
 
-                return (
-                    <View key={item.id} style={[styles.rewardCard, { backgroundColor: colors.card }]}>
-                        <View style={styles.imageContainer}>
-                            <Image source={{ uri: item.image_url }} style={styles.rewardImage} />
-                            <View style={styles.brandLogoBg}>
-                                <BrandLogo uri={item.brand_logo} title={item.title} />
-                            </View>
-                            <View style={styles.costBadge}>
-                                <Text style={styles.costText}>{item.cost}</Text>
-                                <MaterialCommunityIcons name="star-four-points" size={12} color="#FFF" />
-                            </View>
-                        </View>
-                        
-                        <View style={styles.cardContent}>
-                            <Text style={[styles.rewardTitle, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>{item.title}</Text>
-                            <Text style={[styles.rewardSubtitle, { color: colors.subText, textAlign: isAr ? 'right' : 'left' }]}>{item.subtitle}</Text>
-
-                            <View style={styles.cardFooter}>
-                                {canAfford ? (
-                                    <TouchableOpacity
-                                        style={[styles.redeemButton, redeeming && { opacity: 0.5 }]}
-                                        onPress={() => handleRedeem(item)}
-                                        disabled={redeeming}
-                                    >
-                                        <Text style={styles.redeemText}>{isAr ? 'استبدال' : 'Redeem'}</Text>
-                                        <Ionicons name={isAr ? "arrow-back-circle" : "arrow-forward-circle"} size={20} color="#FFF" />
-                                    </TouchableOpacity>
-                                ) : (
-                                    // هنا كان الخطأ سابقاً وتم تصحيحه
-                                    <View style={styles.progressContainer}>
-                                        <View style={[styles.progressBarBg, { backgroundColor: colors.border }]}>
-                                            <View style={[styles.progressBarFill, { width: `${progress * 100}%` }]} />
-                                        </View>
-                                        <Text style={[styles.progressText, { color: colors.subText }]}>
-                                            {currentBalance} / {item.cost} {isAr ? 'نقطة' : 'Pts'}
-                                        </Text>
-                                        <Text style={styles.needMoreText}>{isAr ? 'تحتاج المزيد' : 'Need more points'}</Text>
-                                    </View>
-                                )}
-                            </View>
-                        </View>
+        <Text style={[styles.sectionTitle, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>{t('partners_title')}</Text>
+        <Text style={[styles.sectionDesc, { color: colors.subText, textAlign: isAr ? 'right' : 'left' }]}>{t('partners_desc')}</Text>
+        <View style={styles.grid}>
+          {PARTNERS.map((item) => {
+            const voted = perks.votes[item.categoryKey];
+            return (
+              <View key={item.id} style={[styles.rewardCard, { backgroundColor: colors.card }]}>
+                <View style={styles.imageContainer}>
+                  <RewardHero uri={item.image_url} category={item.categoryKey} />
+                  <View style={styles.brandLogoBg}>
+                    <BlurredLogo uri={item.brand_logo} />
+                    <View style={styles.lockBadge}>
+                      <Ionicons name="lock-closed" size={12} color="#FFF" />
                     </View>
-                );
-            })}
+                  </View>
+                  <View style={styles.costBadge}>
+                    <Text style={styles.costText}>{t('partner_soon')}</Text>
+                  </View>
+                </View>
+                <View style={styles.cardContent}>
+                  <Text style={[styles.rewardTitle, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>
+                    {t(`partner_category_${item.categoryKey}`)}
+                  </Text>
+                  <Text style={[styles.rewardSubtitle, { color: colors.subText, textAlign: isAr ? 'right' : 'left' }]}>
+                    {voted ? `✓ ${voted}` : t('partners_desc')}
+                  </Text>
+                  <TouchableOpacity style={styles.voteButton} onPress={() => setVoteFor(item)}>
+                    <Ionicons name="thumbs-up" size={18} color="#FFF" />
+                    <Text style={styles.redeemText}>{t('partner_vote_cta')}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            );
+          })}
         </View>
 
         <View style={styles.myRewardsSection}>
@@ -286,12 +287,16 @@ export default function RewardsScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={[styles.redemptionTitle, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>{r.rewardTitle}</Text>
                 <Text style={[styles.redemptionMeta, { color: colors.subText, textAlign: isAr ? 'right' : 'left' }]}>
-                  {r.pointsSpent} {t('rewards_points_suffix')} · {new Date(r.date).toLocaleDateString()}
+                  {pointsLabel(r.pointsSpent, language)} · {formatDate(new Date(r.date), language)}
                 </Text>
               </View>
               <View style={[styles.statusChip, { borderColor: colors.border, backgroundColor: colors.background }]}>
                 <Text style={[styles.statusChipText, { color: colors.subText }]}>
-                  {r.syncStatus === 'synced' ? t('rewards_status_completed') : t('rewards_status_pending')}
+                  {r.syncStatus === 'synced'
+                    ? t('rewards_status_completed')
+                    : r.syncStatus === 'failed'
+                      ? t('rewards_status_failed')
+                      : t('rewards_status_pending')}
                 </Text>
               </View>
             </View>
@@ -300,6 +305,30 @@ export default function RewardsScreen() {
 
         <View style={{ height: 80 }} />
       </ScrollView>
+
+      <Modal visible={voteFor !== null} transparent animationType="slide" onRequestClose={() => setVoteFor(null)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { backgroundColor: colors.card }]}>
+            <Text style={[styles.modalTitle, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>{t('partner_vote_title')}</Text>
+            {voteFor?.voteOptions.map((brand) => {
+              const selected = perks.votes[voteFor.categoryKey] === brand;
+              return (
+                <TouchableOpacity
+                  key={brand}
+                  style={[styles.voteOption, { borderColor: colors.border, flexDirection: isAr ? 'row-reverse' : 'row' }, selected && { borderColor: '#4A90E2', backgroundColor: 'rgba(74,144,226,0.12)' }]}
+                  onPress={() => handleVote(brand)}
+                >
+                  <Text style={[styles.voteOptionText, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}>{brand}</Text>
+                  {selected && <Ionicons name="checkmark-circle" size={22} color="#4A90E2" />}
+                </TouchableOpacity>
+              );
+            })}
+            <TouchableOpacity style={styles.modalClose} onPress={() => setVoteFor(null)}>
+              <Text style={[styles.modalCloseText, { color: colors.subText }]}>{t('cancel')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -313,32 +342,35 @@ const styles = StyleSheet.create({
   balanceCard: {
     backgroundColor: '#4A90E2', borderRadius: 25, padding: 25,
     justifyContent: 'space-between', alignItems: 'center',
-    shadowColor: "#4A90E2", shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.3, shadowRadius: 20, elevation: 10,
+    shadowColor: '#4A90E2', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.3, shadowRadius: 20, elevation: 10,
   },
   balanceLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 16, marginBottom: 5 },
   balanceValue: { color: '#FFF', fontSize: 36, fontWeight: 'bold' },
-  ptsText: { fontSize: 20, fontWeight: '600' },
   coinIconBg: { width: 70, height: 70, borderRadius: 35, backgroundColor: 'rgba(255,255,255,0.2)', justifyContent: 'center', alignItems: 'center' },
-  grid: { gap: 20 },
+  sectionTitle: { fontSize: 20, fontWeight: 'bold', marginTop: 26, marginBottom: 6 },
+  sectionDesc: { fontSize: 13, marginBottom: 14 },
+  grid: { gap: 16 },
+  perkCard: { borderRadius: 18, padding: 16, alignItems: 'center', gap: 14, elevation: 2, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+  perkIcon: { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  perkText: { flex: 1 },
+  perkState: { fontSize: 12, fontWeight: '700', color: '#4CAF50', marginTop: 4 },
+  perkButton: { backgroundColor: '#4A90E2', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, alignItems: 'center' },
+  perkButtonCost: { color: '#FFF', fontWeight: '800', fontSize: 15 },
+  perkButtonText: { color: 'rgba(255,255,255,0.9)', fontSize: 11, fontWeight: '600' },
   rewardCard: { borderRadius: 20, overflow: 'hidden', elevation: 3, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 10, shadowOffset: { width: 0, height: 5 } },
-  imageContainer: { height: 180, position: 'relative' },
+  imageContainer: { height: 150, position: 'relative' },
+  heroFallback: { backgroundColor: 'rgba(74,144,226,0.15)', alignItems: 'center', justifyContent: 'center' },
   rewardImage: { width: '100%', height: '100%' },
   brandLogoBg: { position: 'absolute', top: 15, left: 15, width: 50, height: 50, borderRadius: 25, backgroundColor: '#FFF', justifyContent: 'center', alignItems: 'center', elevation: 5 },
   brandLogo: { width: 35, height: 35 },
-  brandLogoFallback: { fontSize: 20, fontWeight: '700', color: '#4A90E2' },
-  costBadge: { position: 'absolute', bottom: 15, right: 15, backgroundColor: 'rgba(0,0,0,0.7)', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 15, flexDirection: 'row', alignItems: 'center', gap: 5 },
-  costText: { color: '#FFF', fontWeight: 'bold', fontSize: 14 },
-  cardContent: { padding: 20 },
-  rewardTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 5 },
-  rewardSubtitle: { fontSize: 14, marginBottom: 20 },
-  cardFooter: { marginTop: 'auto' },
-  redeemButton: { backgroundColor: '#4A90E2', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingVertical: 12, borderRadius: 15, gap: 10 },
-  redeemText: { color: '#FFF', fontWeight: 'bold', fontSize: 16 },
-  progressContainer: { alignItems: 'center' },
-  progressBarBg: { width: '100%', height: 8, borderRadius: 4, overflow: 'hidden' },
-  progressBarFill: { height: '100%', backgroundColor: '#F5A623' },
-  progressText: { fontSize: 12, marginTop: 8, fontWeight: '600' },
-  needMoreText: { fontSize: 12, color: '#FF5252', marginTop: 2, fontWeight: '500' },
+  lockBadge: { position: 'absolute', bottom: -2, right: -2, width: 20, height: 20, borderRadius: 10, backgroundColor: '#4A90E2', alignItems: 'center', justifyContent: 'center' },
+  costBadge: { position: 'absolute', bottom: 15, right: 15, backgroundColor: 'rgba(0,0,0,0.7)', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 15 },
+  costText: { color: '#FFF', fontWeight: 'bold', fontSize: 13 },
+  cardContent: { padding: 18 },
+  rewardTitle: { fontSize: 17, fontWeight: 'bold', marginBottom: 4 },
+  rewardSubtitle: { fontSize: 13, marginBottom: 14 },
+  voteButton: { backgroundColor: '#4A90E2', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingVertical: 12, borderRadius: 15, gap: 8 },
+  redeemText: { color: '#FFF', fontWeight: 'bold', fontSize: 15 },
   myRewardsSection: { marginTop: 30, gap: 10 },
   myRewardsTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 4 },
   emptyText: { fontSize: 14 },
@@ -347,4 +379,11 @@ const styles = StyleSheet.create({
   redemptionMeta: { fontSize: 12, marginTop: 4, fontWeight: '500' },
   statusChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, borderWidth: 1 },
   statusChipText: { fontSize: 11, fontWeight: '700' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  modalCard: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 22, paddingBottom: 34 },
+  modalTitle: { fontSize: 18, fontWeight: '800', marginBottom: 16 },
+  voteOption: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14, marginBottom: 10, alignItems: 'center', justifyContent: 'space-between' },
+  voteOptionText: { fontSize: 16, fontWeight: '600', flex: 1 },
+  modalClose: { alignItems: 'center', paddingVertical: 12 },
+  modalCloseText: { fontSize: 15, fontWeight: '600' },
 });

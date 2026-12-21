@@ -22,7 +22,7 @@ import { supabase, isSupabaseConfigured } from './supabase';
 
 const REDEMPTIONS_KEY = 'user_redemptions';
 
-export type RedemptionSyncStatus = 'pending' | 'synced';
+export type RedemptionSyncStatus = 'pending' | 'synced' | 'failed';
 
 export interface RedemptionRecord {
   /** Client-generated idempotency id — also sent to Supabase as client_id. */
@@ -68,7 +68,12 @@ function normalizeRecord(raw: any): RedemptionRecord | null {
     // Records written by older builds have no syncStatus — they were
     // fire-and-forget inserts, so treat them as pending: the idempotent
     // upsert makes re-syncing them safe.
-    syncStatus: raw.syncStatus === 'synced' ? 'synced' : 'pending',
+    syncStatus:
+      raw.syncStatus === 'synced'
+        ? 'synced'
+        : raw.syncStatus === 'failed'
+          ? 'failed'
+          : 'pending',
   };
 }
 
@@ -88,11 +93,13 @@ export async function getRedemptions(): Promise<RedemptionRecord[]> {
   }
 }
 
-async function storeRedemptions(records: RedemptionRecord[]): Promise<void> {
+async function storeRedemptions(records: RedemptionRecord[]): Promise<boolean> {
   try {
     await AsyncStorage.setItem(REDEMPTIONS_KEY, JSON.stringify(records));
+    return true;
   } catch (e) {
     console.log('Error saving redemptions:', e);
+    return false;
   }
 }
 
@@ -102,16 +109,32 @@ async function storeRedemptions(records: RedemptionRecord[]): Promise<void> {
  */
 export async function saveRedemptionLocal(
   record: RedemptionRecord
-): Promise<RedemptionRecord> {
+): Promise<RedemptionRecord | null> {
   const existing = await getRedemptions();
   const index = existing.findIndex((r) => r.id === record.id);
-  if (index >= 0) {
-    existing[index] = record;
-    await storeRedemptions(existing);
-  } else {
-    await storeRedemptions([record, ...existing]);
-  }
-  return record;
+  const ok =
+    index >= 0
+      ? await storeRedemptions(
+          existing.map((r, i) => (i === index ? record : r))
+        )
+      : await storeRedemptions([record, ...existing]);
+  // Null on storage failure so callers never deduct points for a
+  // record that was not persisted (2026-12-21 audit).
+  return ok ? record : null;
+}
+
+/** Mark a record failed (its spend could not be reconciled). */
+export async function markRedemptionFailed(id: string): Promise<void> {
+  const existing = await getRedemptions();
+  await storeRedemptions(
+    existing.map((r) => (r.id === id ? { ...r, syncStatus: 'failed' as const } : r))
+  );
+}
+
+/** Remove a record entirely (spend refused after the record was saved). */
+export async function removeRedemption(id: string): Promise<void> {
+  const existing = await getRedemptions();
+  await storeRedemptions(existing.filter((r) => r.id !== id));
 }
 
 /**

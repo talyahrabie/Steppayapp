@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
-  StyleSheet, View, Text, TextInput, TouchableOpacity, ScrollView, Alert, SafeAreaView, KeyboardAvoidingView, Platform,
-} from 'react-native';
+  StyleSheet, View, Text, TextInput, TouchableOpacity, ScrollView, Alert, SafeAreaView, KeyboardAvoidingView, Platform, StatusBar } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -34,9 +33,13 @@ export default function PersonalDetailsScreen() {
         if (savedEmail) {
           setEmail(savedEmail);
         } else {
-          const { data } = await supabase.auth.getUser();
-          if (data.user?.email) setEmail(data.user.email);
-          const metaName = (data.user?.user_metadata?.full_name || data.user?.user_metadata?.name) as string | undefined;
+          const { data } = await supabase.auth.getSession();
+          const user = data.session?.user;
+          if (user?.email) {
+            setEmail(user.email);
+            await AsyncStorage.setItem('user_email', user.email).catch(() => {});
+          }
+          const metaName = (user?.user_metadata?.full_name || user?.user_metadata?.name) as string | undefined;
           if (!savedName && metaName) setName(metaName);
         }
       } catch (e) {
@@ -51,14 +54,21 @@ export default function PersonalDetailsScreen() {
       Alert.alert(t('pd_err_name'));
       return;
     }
-    const ageNum = Number(age);
-    if (!age.trim() || Number.isNaN(ageNum) || ageNum < 5 || ageNum > 120) {
-      Alert.alert(t('pd_err_age'));
-      return;
+    // Age is optional (2026-12-21 audit: a name-only edit used to be
+    // blocked); when provided it must be a whole number in range.
+    if (age.trim()) {
+      const ageNum = Number(age);
+      if (!Number.isInteger(ageNum) || ageNum < 5 || ageNum > 120) {
+        Alert.alert(t('pd_err_age'));
+        return;
+      }
     }
-    if (phone.trim() && !/^[+\d][\d\s-]{6,}$/.test(phone.trim())) {
-      Alert.alert(t('pd_err_phone'));
-      return;
+    if (phone.trim()) {
+      const digits = phone.replace(/\D/g, '');
+      if (!/^\+?[\d\s-]+$/.test(phone.trim()) || digits.length < 7 || digits.length > 15) {
+        Alert.alert(t('pd_err_phone'));
+        return;
+      }
     }
     try {
       // Email is read-only (login email) — never overwrite user_email with an edited value.
@@ -73,7 +83,12 @@ export default function PersonalDetailsScreen() {
           const userId = data.session?.user?.id;
           if (userId) {
             const avatarUrl = await AsyncStorage.getItem('user_image');
-            await pushLocalProfile(userId, { displayName: name, avatarUrl });
+            await pushLocalProfile(userId, {
+              displayName: name,
+              avatarUrl,
+              phone: phone.trim() || null,
+              age: age.trim() ? Number(age) : null,
+            });
           }
         } catch { /* fail-soft */ }
       })();
@@ -88,6 +103,7 @@ export default function PersonalDetailsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <StatusBar barStyle={colors.text === '#FFFFFF' ? 'light-content' : 'dark-content'} />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={[styles.header, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
@@ -126,13 +142,13 @@ export default function PersonalDetailsScreen() {
   );
 }
 
-const InputField = ({ label, icon, value, onChangeText, keyboardType, colors }: any) => (
+const InputField = ({ label, icon, value, onChangeText, keyboardType, colors, isAr }: any) => (
   <View style={styles.inputGroup}>
     <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
     <View style={[styles.inputContainer, { backgroundColor: colors.background, borderColor: colors.border }]}>
       <Ionicons name={icon} size={20} color={colors.subText} style={styles.icon} />
       <TextInput
-        style={[styles.input, { color: colors.text }]}
+        style={[styles.input, { color: colors.text, textAlign: isAr ? 'right' : 'left' }]}
         value={value}
         onChangeText={onChangeText}
         keyboardType={keyboardType}
@@ -154,7 +170,7 @@ const styles = StyleSheet.create({
   hint: { fontSize: 12, marginTop: 6, marginLeft: 5 },
   inputContainer: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, paddingHorizontal: 15, height: 50, borderWidth: 1 },
   icon: { marginRight: 10 },
-  input: { flex: 1, fontSize: 16, textAlign: 'left' },
+  input: { flex: 1, fontSize: 16 },
   saveButton: { backgroundColor: '#4A90E2', paddingVertical: 16, borderRadius: 15, alignItems: 'center' },
   saveButtonText: { color: 'white', fontSize: 18, fontWeight: 'bold' },
 });

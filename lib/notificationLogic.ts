@@ -19,6 +19,13 @@ export const REMINDER_HOUR = 19;
 /** Local minute of the daily step-goal reminder. */
 export const REMINDER_MINUTE = 0;
 
+/** Local time of the morning azkar reminder (dhikr reminders setting). */
+export const DHIKR_MORNING_HOUR = 7;
+export const DHIKR_MORNING_MINUTE = 0;
+/** Local time of the evening azkar reminder (dhikr reminders setting). */
+export const DHIKR_EVENING_HOUR = 20;
+export const DHIKR_EVENING_MINUTE = 0;
+
 /**
  * The next moment the daily reminder should fire: today at
  * REMINDER_HOUR:REMINDER_MINUTE when that is still in the future,

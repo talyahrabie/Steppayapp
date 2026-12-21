@@ -54,6 +54,12 @@ interface PedometerData {
   points: number;
   isAvailable: boolean;
   isPedometerAvailable: boolean;
+  /** Motion permission outcome: 'denied' must never read as "live". */
+  permissionState: 'granted' | 'denied' | 'unknown';
+  /** Epoch ms of the last sensor event / successful reconciliation. */
+  lastEventAt: number;
+  /** Bumps after each persisted history write (strip refresh signal). */
+  historyVersion: number;
 }
 
 const SYNC_INTERVAL_MS = 60_000;
@@ -273,6 +279,7 @@ export const usePedometer = () => {
     autoSync,
     healthSync: healthSyncEnabled,
     pushNotifications,
+    soundEnabled,
     t,
   } = useApp();
 
@@ -283,9 +290,19 @@ export const usePedometer = () => {
     points: 0,
     isAvailable: false,
     isPedometerAvailable: false,
+    permissionState: 'unknown',
+    lastEventAt: 0,
+    historyVersion: 0,
   });
 
   const subscriptionRef = useRef<{ remove: () => void } | null>(null);
+  /**
+   * True after an effect run with step tracking OFF. On re-enable,
+   * the current OS total is absorbed as the new baseline WITHOUT
+   * crediting steps walked while paused — "paused" must mean paused
+   * (2026-12-21 audit).
+   */
+  const wasTrackingOffRef = useRef(false);
   /** Accelerometer liveness fallback (v3): detector + its anchor. */
   const accelSubRef = useRef<{ remove: () => void } | null>(null);
   const accelDetectorRef = useRef<AccelDetectorState>(createAccelDetector());
@@ -318,6 +335,10 @@ export const usePedometer = () => {
   addStepsRef.current = addSteps;
   const pushEnabledRef = useRef(pushNotifications);
   pushEnabledRef.current = pushNotifications;
+  const stepTrackingRef = useRef(stepTracking);
+  stepTrackingRef.current = stepTracking;
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
   const tRef = useRef(t);
   tRef.current = t;
   /** Day key the goal congratulation already fired for (this session). */
@@ -362,6 +383,8 @@ export const usePedometer = () => {
         await fireImmediateNotification({
           title: tRef.current('notif_goal_title'),
           body: tRef.current('notif_goal_body'),
+          sound: soundEnabledRef.current,
+          route: '/achievements',
         });
       }
     } catch (e) {
@@ -378,7 +401,9 @@ export const usePedometer = () => {
       calories: stepsToCalories(todaySteps),
       points: stepsToPoints(todaySteps),
     }));
-    recordDaySteps(currentDateRef.current, todaySteps);
+    void recordDaySteps(currentDateRef.current, todaySteps).then(() => {
+      setData((prev) => ({ ...prev, historyVersion: prev.historyVersion + 1 }));
+    });
     void maybeCelebrateGoal(todaySteps);
   }, [maybeCelebrateGoal]);
 
@@ -528,6 +553,10 @@ export const usePedometer = () => {
    */
   const reconcile = useCallback(
     async (readOs: boolean) => {
+      // Paused means paused: no credits while step tracking is OFF,
+      // whichever path (watch, poll, foreground, manual refresh)
+      // asked for the reconciliation.
+      if (!stepTrackingRef.current) return;
       try {
         await ensureCurrentDay();
         const osTotal = readOs ? await readOsTotal() : null;
@@ -694,28 +723,42 @@ export const usePedometer = () => {
       healthGrantedRef.current = stepTracking ? await ensureHealthPermission() : false;
       if (cancelled) return;
 
-      // If the app was dead across midnight (or all of yesterday), close
-      // out yesterday now: recover its steps from the OS, persist + sync.
-      const yesterdayDate = new Date();
-      yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-      const yesterday = toDateKey(yesterdayDate);
-      if (yesterday !== currentDateRef.current) {
-        const storedYesterday = await getDaySteps(yesterday);
-        if (!cancelled) await closeOutDay(yesterday, storedYesterday);
-      }
-      if (cancelled) return;
-
-      // Retry any day syncs that failed in a previous session.
-      if (userIdRef.current && autoSyncRef.current) {
-        await flushPendingDaySyncs(userIdRef.current);
-      }
-      if (cancelled) return;
-
       // Show whatever was already recorded today (works with tracking off
       // and on sensor-less devices too — display only, never fabricated).
       const storedToday = await getDaySteps(currentDateRef.current);
       if (cancelled) return;
       if (storedToday > 0) applyTodaySteps(storedToday);
+
+      // Retry any day syncs that failed in a previous session (syncing
+      // already-recorded data is not counting; it stays allowed while
+      // paused, still gated by the auto-sync setting).
+      if (userIdRef.current && autoSyncRef.current) {
+        await flushPendingDaySyncs(userIdRef.current);
+      }
+      if (cancelled) return;
+
+      // Paused means paused (2026-12-21 audit): with tracking OFF, no
+      // close-out or catch-up credits run — opening the app must not
+      // earn points for steps walked while counting was paused.
+      if (!stepTracking) {
+        wasTrackingOffRef.current = true;
+        return;
+      }
+
+      // Recover past days the app was dead for (2026-12-21 audit):
+      // close out up to the last 7 days, oldest first, so a multi-day
+      // absence no longer leaves permanent grey zeros in the weekly
+      // strip — the OS/health totals can still answer for those days.
+      for (let back = 7; back >= 1; back--) {
+        if (cancelled) return;
+        const dayDate = new Date();
+        dayDate.setDate(dayDate.getDate() - back);
+        const dayKey = toDateKey(dayDate);
+        if (dayKey === currentDateRef.current) continue;
+        const stored = await getDaySteps(dayKey);
+        await closeOutDay(dayKey, stored);
+      }
+      if (cancelled) return;
 
       // Seed the watch anchor from the persisted state (same day
       // only). If the subscription counter restarted, the first new
@@ -750,24 +793,39 @@ export const usePedometer = () => {
         isPedometerAvailable: available,
       }));
 
-      if (!stepTracking) return;
-
       let pedometerGranted = false;
       if (available) {
         try {
           const permission = await Pedometer.requestPermissionsAsync();
           if (permission && permission.granted === false) {
             console.log('Pedometer permission not granted');
+            setData((prev) => ({ ...prev, permissionState: 'denied' as const }));
           } else {
             pedometerGranted = true;
+            setData((prev) => ({ ...prev, permissionState: 'granted' as const }));
           }
         } catch (e) {
           // Older platforms have no runtime permission — continue.
           console.log('Pedometer permission request skipped:', e);
           pedometerGranted = true;
+          setData((prev) => ({ ...prev, permissionState: 'granted' as const }));
         }
       }
       if (cancelled) return;
+
+      if (wasTrackingOffRef.current) {
+        // Re-enabled after a paused period: absorb the current OS
+        // total as the baseline (display + history) WITHOUT crediting
+        // steps walked while paused; only steps from now on earn.
+        wasTrackingOffRef.current = false;
+        const osTotal = await readOsTotal();
+        if (cancelled) return;
+        if (osTotal !== null && osTotal > todayStepsRef.current) {
+          applyTodaySteps(osTotal);
+        }
+        watchAnchorRef.current = null;
+        latestCumulativeRef.current = null;
+      }
 
       await catchUpFromSensor();
       if (cancelled) return;
@@ -788,6 +846,7 @@ export const usePedometer = () => {
       }
       lastWatchEventAtRef.current = Date.now();
       subscriptionRef.current = Pedometer.watchStepCount((result) => {
+        setData((prev) => ({ ...prev, lastEventAt: Date.now() }));
         // watchStepCount reports steps CUMULATIVE since subscription.
         // Readings are serialized through the chain so a rollover or
         // reconciliation can never interleave with a watch reading.

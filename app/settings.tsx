@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import {
   View, Text, StyleSheet, ScrollView, SafeAreaView, StatusBar,
   TouchableOpacity, Switch, Alert, Share, Linking
@@ -8,14 +9,19 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as StoreReview from 'expo-store-review';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useApp } from '../context/AppContext';
-import { supabase } from '../../lib/supabase';
-import { SUPPORT_EMAIL, SHARE_MESSAGE } from '../../lib/config';
-import { fireImmediateNotification } from '../../lib/notifications';
+import { useApp } from './context/AppContext';
+import { getPendingSyncDates } from '../lib/stepHistory';
+import { supabase } from '../lib/supabase';
+import { SUPPORT_EMAIL, SHARE_MESSAGE, BUILD_STAMP } from '../lib/config';
+import {
+  fireImmediateNotification,
+  getNotificationPermission,
+  requestNotificationPermission,
+} from '../lib/notifications';
 import {
   getPedometerDiagnostics,
   type PedometerDiagnostics,
-} from '../hooks/usePedometer';
+} from './hooks/usePedometer';
 
 interface SettingItem {
   id: string;
@@ -29,11 +35,19 @@ interface SettingItem {
 }
 
 export default function SettingsScreen() {
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  useFocusEffect(
+    useCallback(() => {
+      getPendingSyncDates()
+        .then((dates) => setPendingSyncCount(dates.length))
+        .catch(() => {});
+    }, [])
+  );
   const router = useRouter();
   const {
     theme, language, stepTracking, autoSync, healthSync, pushNotifications, dhikrReminders, soundEnabled,
     toggleTheme, toggleStepTracking, toggleAutoSync, toggleHealthSync, togglePushNotifications,
-    toggleDhikrReminders, toggleSoundEnabled, changeLanguage, t, colors, units, setUnits
+    toggleDhikrReminders, toggleSoundEnabled, changeLanguage, resetLocalData, t, colors, units, setUnits
   } = useApp();
   const isDark = theme === 'dark';
 
@@ -75,18 +89,10 @@ export default function SettingsScreen() {
         text: t('delete_account'),
         style: 'destructive',
         onPress: async () => {
-          await AsyncStorage.clear();
+          await resetLocalData();
           await supabase.auth.signOut();
         },
       },
-    ]);
-  };
-
-  const handleLanguageChange = () => {
-    Alert.alert(t('language'), "Choose / اختر", [
-      { text: "English", onPress: () => changeLanguage('en') },
-      { text: "العربية", onPress: () => changeLanguage('ar') },
-      { text: t('cancel'), style: 'cancel' }
     ]);
   };
 
@@ -114,12 +120,32 @@ export default function SettingsScreen() {
     Share.share({ message: SHARE_MESSAGE });
   };
 
-  const handleSupport = () => {
-    Linking.openURL('mailto:' + SUPPORT_EMAIL);
-  };
-
-  const handleTestNotification = () => {
-    fireImmediateNotification({ title: t('test_notif_title'), body: t('test_notif_body') });
+  const handleTestNotification = async () => {
+    // Permission-aware (2026-12-21 audit): firing without permission
+    // silently showed nothing. Ask first; on denial explain and offer
+    // the system Settings deep link.
+    let granted = await getNotificationPermission();
+    if (!granted) granted = await requestNotificationPermission();
+    if (!granted) {
+      Alert.alert(t('notif_permission_title'), t('notif_permission_body'), [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('open_settings'),
+          onPress: () => {
+            Linking.openSettings().catch((e) =>
+              console.log('Opening system settings failed:', e)
+            );
+          },
+        },
+      ]);
+      return;
+    }
+    await fireImmediateNotification({
+      title: t('test_notif_title'),
+      body: t('test_notif_body'),
+      sound: soundEnabled,
+      route: '/settings',
+    });
   };
 
   // 1. عام (مترجم)
@@ -141,7 +167,10 @@ export default function SettingsScreen() {
       type: 'toggle',
       value: autoSync,
       onPress: toggleAutoSync,
-      description: t('auto_sync_desc'),
+      description:
+        pendingSyncCount > 0
+          ? `${t('auto_sync_desc')} · ${t('sync_pending_count').replace('{n}', String(pendingSyncCount))}`
+          : t('auto_sync_desc'),
       color: '#2196F3'
     },
     {
@@ -216,7 +245,7 @@ export default function SettingsScreen() {
       icon: 'language',
       type: 'select',
       description: language === 'en' ? 'English' : 'العربية',
-      onPress: handleLanguageChange,
+      onPress: () => {},
       color: '#3F51B5'
     },
     {
@@ -237,7 +266,7 @@ export default function SettingsScreen() {
     { id: 'about', label: t('about'), icon: 'information-circle', type: 'link', onPress: () => router.push('/info-page'), color: '#9C27B0' },
     { id: 'share', label: t('share_app'), icon: 'share-social', type: 'link', description: t('share_app_desc'), onPress: handleShareApp, color: '#FF7043' },
     ...(SUPPORT_EMAIL.length > 0
-      ? [{ id: 'support', label: t('support'), icon: 'mail' as keyof typeof Ionicons.glyphMap, type: 'link' as const, description: t('support_desc'), onPress: handleSupport, color: '#00ACC1' }]
+      ? [{ id: 'support', label: t('support_requests'), icon: 'chatbubbles' as keyof typeof Ionicons.glyphMap, type: 'link' as const, description: t('support_my_requests'), onPress: () => router.push('/support'), color: '#00ACC1' }]
       : []),
     { id: 'disclaimer', label: t('disclaimer'), icon: 'alert-circle', type: 'link', onPress: () => router.push('/disclaimer'), color: '#FF9800' },
     { id: 'rate', label: t('rate'), icon: 'star', type: 'link', onPress: handleRateApp, color: '#FFC107' },
@@ -247,7 +276,19 @@ export default function SettingsScreen() {
     <TouchableOpacity
       key={item.id}
       style={[styles.settingItem, { borderBottomColor: colors.border }]}
-      onPress={item.type === 'toggle' ? item.onPress : item.onPress}
+      onPress={() => {
+        // Single-handler (2026-12-21): the Switch below is display
+        // only (pointerEvents none) so a tap can never fire the
+        // toggle twice (row + switch), and a throwing toggle can
+        // never take the screen down. The language row's segmented
+        // buttons handle their own taps.
+        if (item.id === 'lang') return;
+        try {
+          item.onPress?.();
+        } catch (e) {
+          console.log('Setting action failed:', e);
+        }
+      }}
       activeOpacity={0.7}
     >
       <View style={styles.settingLeft}>
@@ -267,12 +308,31 @@ export default function SettingsScreen() {
         </View>
       </View>
       
-      {item.type === 'toggle' ? (
-        <Switch
-          value={item.value}
-          onValueChange={item.onPress}
-          trackColor={{ false: '#E0E0E0', true: item.color || '#81C784' }}
-        />
+      {item.id === 'lang' ? (
+        <View style={[styles.langSegment, { borderColor: colors.border, flexDirection: language === 'ar' ? 'row-reverse' : 'row' }]}>
+          {(['ar', 'en'] as const).map((lng) => (
+            <TouchableOpacity
+              key={lng}
+              style={[
+                styles.langOption,
+                language === lng && { backgroundColor: '#4A90E2' },
+              ]}
+              onPress={() => changeLanguage(lng)}
+              accessibilityLabel={lng === 'ar' ? 'العربية' : 'English'}
+            >
+              <Text style={{ color: language === lng ? '#FFF' : colors.text, fontWeight: '700', fontSize: 13 }}>
+                {lng === 'ar' ? 'العربية' : 'English'}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : item.type === 'toggle' ? (
+        <View pointerEvents="none">
+          <Switch
+            value={item.value}
+            trackColor={{ false: '#E0E0E0', true: item.color || '#81C784' }}
+          />
+        </View>
       ) : (
         <View style={{flexDirection: language === 'ar' ? 'row-reverse' : 'row', alignItems: 'center'}}>
            <Text style={{color: colors.subText, marginHorizontal: 5, fontSize: 12}}>{item.description}</Text>
@@ -296,8 +356,15 @@ export default function SettingsScreen() {
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
       
       <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border, flexDirection: language === 'ar' ? 'row-reverse' : 'row' }]}>
-        <TouchableOpacity onPress={() => router.back()} style={{ marginHorizontal: 10 }}>
-            <Ionicons name={language === 'ar' ? "arrow-forward" : "arrow-back"} size={24} color={colors.text} />
+        {/* Settings is a stack screen (2026-12-21): as a hidden tab,
+            opening it remounted the tab navigator at Home on device.
+            Back returns to wherever the user came from. */}
+        <TouchableOpacity
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/home'))}
+          style={{ padding: 4 }}
+          accessibilityLabel={t('back')}
+        >
+          <Ionicons name={language === 'ar' ? 'arrow-forward' : 'arrow-back'} size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: colors.text }]}>{t('settings_title')}</Text>
       </View>
@@ -307,6 +374,43 @@ export default function SettingsScreen() {
         {renderSection(t('sec_notifications'), notificationSettings)}
         {renderSection(t('sec_appearance'), appearanceSettings)}
         {renderSection(t('sec_other'), otherSettings)}
+
+        {/* Account section (2026-12-21): logout + delete account as
+            first-class rows, always visible — previously two pills
+            buried under the diagnostics panel. */}
+        <View style={styles.section} key="account">
+          <Text style={[styles.sectionTitle, { color: colors.subText, textAlign: language === 'ar' ? 'right' : 'left' }]}>{t('account_section')}</Text>
+          <View style={[styles.sectionContent, { backgroundColor: colors.card }]}>
+            <TouchableOpacity
+              style={[styles.settingItem, { borderBottomColor: colors.border }]}
+              onPress={handleLogout}
+              activeOpacity={0.7}
+            >
+              <View style={styles.settingLeft}>
+                <LinearGradient colors={['#607D8B', '#607D8B']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.iconContainer}>
+                  <Ionicons name="log-out-outline" size={20} color="#FFF" />
+                </LinearGradient>
+                <View style={styles.settingText}>
+                  <Text style={[styles.settingLabel, { color: colors.text, textAlign: language === 'ar' ? 'right' : 'left' }]}>{t('logout')}</Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.settingItem, { borderBottomColor: colors.border }]}
+              onPress={handleDeleteAccount}
+              activeOpacity={0.7}
+            >
+              <View style={styles.settingLeft}>
+                <LinearGradient colors={['#E53935', '#E53935']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.iconContainer}>
+                  <Ionicons name="trash-outline" size={20} color="#FFF" />
+                </LinearGradient>
+                <View style={styles.settingText}>
+                  <Text style={[styles.settingLabel, { color: '#E53935', textAlign: language === 'ar' ? 'right' : 'left' }]}>{t('delete_account')}</Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+          </View>
+        </View>
 
         {diag && (
           <View style={styles.section} key="pedometer-diagnostics">
@@ -335,23 +439,7 @@ export default function SettingsScreen() {
           </View>
         )}
         
-        <TouchableOpacity
-          style={[styles.logoutButton, { flexDirection: language === 'ar' ? 'row-reverse' : 'row' }]}
-          onPress={handleLogout}
-        >
-          <Ionicons name="log-out-outline" size={20} color="#4A5568" />
-          <Text style={styles.logoutText}>{t('logout')}</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.deleteButton, { flexDirection: language === 'ar' ? 'row-reverse' : 'row' }]}
-          onPress={handleDeleteAccount}
-        >
-          <Ionicons name="trash-outline" size={20} color="#E53935" />
-          <Text style={styles.deleteText}>{t('delete_account')}</Text>
-        </TouchableOpacity>
-
-        <Text style={styles.versionText}>StePPay v1.0.0</Text>
+        <Text style={styles.versionText}>StePPay v1.0.0 · {BUILD_STAMP}</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -391,5 +479,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', marginHorizontal: 20, paddingVertical: 16, backgroundColor: '#FFEBEE', borderRadius: 16, gap: 8, marginTop: 10,
   },
   deleteText: { fontSize: 16, fontWeight: '600', color: '#D32F2F' },
-  versionText: { textAlign: 'center', color: '#AAA', marginTop: 20, marginBottom: 30, fontSize: 12 }
+  versionText: { textAlign: 'center', color: '#AAA', marginTop: 20, marginBottom: 30, fontSize: 12 },
+  langSegment: { flexDirection: 'row', borderWidth: 1, borderRadius: 999, overflow: 'hidden' },
+  langOption: { paddingHorizontal: 12, paddingVertical: 6 },
 });

@@ -5,8 +5,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle } from 'react-native-svg';
 import { useRouter } from 'expo-router';
 import { useApp } from './context/AppContext';
-import { evaluateBadges, longestGoalStreak, type BadgeState } from '../lib/achievements';
-import { getAllHistory } from '../lib/stepHistory';
+import { evaluateBadges, type BadgeState } from '../lib/achievements';
+import { applyStreakShields, loadPerks, saveShields, saveShieldedDates } from '../lib/perks';
+import { todayKey } from '../lib/config';
+import { getMergedHistoryRange } from '../lib/stepHistory';
+import { supabase } from '../lib/supabase';
+import { LEVEL_THRESHOLDS } from '../lib/config';
+import { convertKm, unitLabel, type DistanceUnit } from '../lib/units';
 
 const { width } = Dimensions.get('window');
 const MEDAL_SIZE = 84;
@@ -22,22 +27,50 @@ function unitKeyFor(badge: BadgeState): string {
     case 'streakDays': return 'badge_unit_days';
   }
 }
-function formatCurrent(badge: BadgeState): string {
-  if (badge.metric === 'distanceKm') return badge.current.toFixed(1);
+// Distance badges honour the user's unit preference (2026-12-21
+// audit): values convert km→mi and the label follows the setting.
+function formatCurrent(badge: BadgeState, units: DistanceUnit): string {
+  if (badge.metric === 'distanceKm') return convertKm(badge.current, units).toFixed(1);
   return String(Math.floor(badge.current));
+}
+function formatTarget(badge: BadgeState, units: DistanceUnit): string {
+  if (badge.metric === 'distanceKm') {
+    const v = convertKm(badge.target, units);
+    return Number.isInteger(v) ? String(v) : v.toFixed(1);
+  }
+  return String(badge.target);
 }
 
 export default function AchievementsScreen() {
   const router = useRouter();
-  const { colors, steps, xp, level, t, language } = useApp();
+  const { colors, steps, xp, level, t, language, units } = useApp();
   const isAr = language === 'ar';
   const [bestStreakDays, setBestStreakDays] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const history = await getAllHistory();
-      if (!cancelled) setBestStreakDays(longestGoalStreak(history));
+      // Streak from merged local+cloud history so days recorded on
+      // another device count too (2026-12-21 audit).
+      const { data: sessionData } = await supabase.auth.getSession();
+      const merged = await getMergedHistoryRange(
+        120,
+        sessionData.session?.user?.id ?? null
+      );
+      const history: Record<string, number> = {};
+      for (const r of merged) history[r.date] = r.steps;
+      // Streak Shields (2026-12-21 perks): a shield covers one
+      // missed day inside an ongoing run; consumption is persisted
+      // so the streak stays stable across recomputations.
+      const perksState = await loadPerks();
+      const streak = applyStreakShields(
+        history, perksState.shieldedDates, perksState.shields, todayKey()
+      );
+      if (streak.changed) {
+        await saveShieldedDates(streak.shieldedDates);
+        await saveShields(streak.shieldsLeft);
+      }
+      if (!cancelled) setBestStreakDays(streak.bestStreak);
     })();
     return () => { cancelled = true; };
   }, []);
@@ -58,16 +91,46 @@ export default function AchievementsScreen() {
         <View style={[styles.levelCard, { backgroundColor: colors.card }]}>
           <Text style={[styles.levelSub, { color: colors.subText }]}>{t('current_level')}</Text>
           <Text style={[styles.levelTitle, { color: colors.icon }]}>{level}</Text>
-          <View style={[styles.xpBarBackground, { backgroundColor: colors.border }]}>
-            <View style={[styles.xpBarFill, { width: `${Math.min((xp / 5000) * 100, 100)}%` }]} />
-          </View>
-          <Text style={[styles.xpText, { color: colors.subText }]}>{xp} / 5000 XP</Text>
+          {(() => {
+            // Bar measures progress to the NEXT level, not always to
+            // Gold (2026-12-21 audit).
+            const nextThreshold =
+              xp >= LEVEL_THRESHOLDS.gold
+                ? LEVEL_THRESHOLDS.gold
+                : xp >= LEVEL_THRESHOLDS.silver
+                  ? LEVEL_THRESHOLDS.gold
+                  : LEVEL_THRESHOLDS.silver;
+            const prevThreshold =
+              xp >= LEVEL_THRESHOLDS.gold
+                ? LEVEL_THRESHOLDS.gold
+                : xp >= LEVEL_THRESHOLDS.silver
+                  ? LEVEL_THRESHOLDS.silver
+                  : 0;
+            const pct =
+              xp >= LEVEL_THRESHOLDS.gold
+                ? 100
+                : Math.min(
+                    ((xp - prevThreshold) / (nextThreshold - prevThreshold)) * 100,
+                    100
+                  );
+            return (
+              <>
+                <View style={[styles.xpBarBackground, { backgroundColor: colors.border }]}>
+                  <View style={[styles.xpBarFill, { width: `${pct}%` }]} />
+                </View>
+                <Text style={[styles.xpText, { color: colors.subText }]}>
+                  {xp} / {nextThreshold} XP
+                </Text>
+              </>
+            );
+          })()}
         </View>
 
         <View style={[styles.grid, { flexDirection: isAr ? 'row-reverse' : 'row' }]}>
           {badges.map((badge) => {
-            const unitLabelText = t(unitKeyFor(badge));
-            const targetText = badge.metric === 'distanceKm' ? String(badge.target) : String(badge.target);
+            const unitLabelText =
+              badge.metric === 'distanceKm' ? unitLabel(units) : t(unitKeyFor(badge));
+            const targetText = formatTarget(badge, units);
             return (
               <View key={badge.id} style={styles.badgeWrapper}>
                 <View style={[styles.badgeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -98,7 +161,7 @@ export default function AchievementsScreen() {
                     {t(badge.titleKey)}
                   </Text>
                   <Text style={[styles.targetText, { color: colors.subText }]}>
-                    {`${formatCurrent(badge)} / ${targetText} ${unitLabelText}`}
+                    {`${formatCurrent(badge, units)} / ${targetText} ${unitLabelText}`}
                   </Text>
                   <Text style={[styles.basisText, { color: colors.subText }]}>{t('badge_basis_lifetime')}</Text>
                 </View>
